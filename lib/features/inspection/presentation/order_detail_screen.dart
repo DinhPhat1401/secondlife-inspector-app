@@ -118,10 +118,26 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   void _startInspection() async {
     if (_currentOrder.isAtHome) {
+      final appointment = _currentOrder.appointmentScheduledAt;
+      final now = DateTime.now();
+      const window = Duration(minutes: 30);
+      String? unavailable;
+      if (appointment == null) {
+        unavailable = 'Đơn chưa có giờ hẹn kiểm định.';
+      } else if (now.isBefore(appointment.subtract(window))) {
+        unavailable = 'Check-in mở từ 30 phút trước giờ hẹn.';
+      } else if (now.isAfter(appointment.add(window))) {
+        unavailable = 'Đã quá 30 phút sau giờ hẹn. Trung tâm cần hẹn lại.';
+      }
+      if (unavailable != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(unavailable)));
+        return;
+      }
       final codeCtrl = TextEditingController();
       final enteredCode = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),

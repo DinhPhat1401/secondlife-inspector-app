@@ -11,7 +11,6 @@ import '../../features/inspection/presentation/checklist_route_screen.dart';
 import '../../features/inspection/presentation/order_detail_screen.dart';
 import '../../features/inspection/presentation/seal_scanner_screen.dart';
 import '../../features/inspection/presentation/seal_verification_screen.dart';
-import '../../features/inspection/presentation/inspector_payouts_screen.dart';
 import '../../features/notifications/presentation/inspector_notifications_screen.dart';
 import '../../features/chat/presentation/inspector_chat_center_screen.dart';
 
@@ -76,10 +75,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           }
           return const OrderDetailScreen();
         },
-      ),
-      GoRoute(
-        path: '/payouts',
-        builder: (context, state) => const InspectorPayoutsScreen(),
       ),
       GoRoute(
         path: '/checklist-execution',

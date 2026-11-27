@@ -81,7 +81,7 @@ class InspectorStatsNotifier extends Notifier<InspectorStatsState> {
     );
     Future.microtask(() {
       fetchStats();
-      fetchPayouts(page: 0, refresh: true);
+
     });
     return initialState;
   }
@@ -140,7 +140,7 @@ class InspectorStatsNotifier extends Notifier<InspectorStatsState> {
   }
 
   Future<void> refreshAll() async {
-    await Future.wait([fetchStats(), fetchPayouts(page: 0, refresh: true)]);
+    await fetchStats();
   }
 }
 

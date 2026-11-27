@@ -30,6 +30,4 @@ class ApiEndpoints {
   static const String markAllNotificationsRead = '/api/v1/notifications/read-all';
   static const String chats = '/api/v1/chats';
   static String chatMessages(String roomId) => '/api/v1/chats/$roomId/messages';
-  static const String myWallet = '/api/v1/wallets/me';
-  static const String myWalletTransactions = '/api/v1/wallets/me/transactions';
 }
