@@ -88,21 +88,34 @@ class _SealVerificationScreenState
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 initialValue: selectedStage,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Giai đoạn quét tem',
                 ),
                 items: const [
                   DropdownMenuItem(
                     value: 'INITIAL_SEAL',
-                    child: Text('KTV dán tem niêm phong ban đầu'),
+                    child: Text(
+                      'KTV dán tem niêm phong ban đầu',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'CARRIER_HANDOVER',
-                    child: Text('Bàn giao tài xế vận chuyển'),
+                    child: Text(
+                      'Bàn giao tài xế vận chuyển',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'DELIVERED_BUYER',
-                    child: Text('Đã giao tận tay người mua'),
+                    child: Text(
+                      'Đã giao tận tay người mua',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 onChanged: (val) => setModalState(() => selectedStage = val!),
@@ -110,17 +123,26 @@ class _SealVerificationScreenState
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: selectedCondition,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Tình trạng tem vật lý',
                 ),
                 items: const [
                   DropdownMenuItem(
                     value: 'INTACT',
-                    child: Text('INTACT - Còn nguyên vẹn (Đạt)'),
+                    child: Text(
+                      'INTACT - Còn nguyên vẹn (Đạt)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'TAMPERED',
-                    child: Text('TAMPERED - Bị rách / Bong tróc (Cảnh báo)'),
+                    child: Text(
+                      'TAMPERED - Bị rách / Bong tróc (Cảnh báo)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 onChanged: (val) =>

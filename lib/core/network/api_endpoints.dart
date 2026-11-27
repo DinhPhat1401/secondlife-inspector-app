@@ -7,7 +7,7 @@ class ApiEndpoints {
   // Inspector Execution Station
   static const String myAssignedOrders = '/api/v1/inspector/orders';
   static String orderChecklist(String orderId) => '/api/v1/inspector/orders/$orderId/checklist';
-  static String scheduleAppointment(String orderId) => '/api/v1/inspector/orders/$orderId/schedule';
+  static String confirmTask(String orderId) => '/api/v1/inspector/orders/$orderId/confirm-task';
   static String startInspection(String orderId) => '/api/v1/inspector/orders/$orderId/start';
   static String submitResult(String orderId) => '/api/v1/inspector/orders/$orderId/result';
   static String submitReport(String orderId) => '/api/v1/inspector/orders/$orderId/result';

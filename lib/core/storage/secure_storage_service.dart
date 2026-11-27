@@ -5,6 +5,7 @@ class SecureStorageService {
   static const _accessTokenKey = 'sl_inspector_token';
   static const _refreshTokenKey = 'sl_inspector_refresh_token';
   static const _userProfileKey = 'sl_inspector_profile';
+  static const _lastLocationKey = 'sl_inspector_last_location';
 
   final FlutterSecureStorage _storage;
 
@@ -44,9 +45,39 @@ class SecureStorageService {
     }
   }
 
+  Future<void> saveLastLocation({
+    required double latitude,
+    required double longitude,
+  }) async {
+    await _storage.write(
+      key: _lastLocationKey,
+      value: jsonEncode({'latitude': latitude, 'longitude': longitude}),
+    );
+  }
+
+  Future<Map<String, double>?> getLastLocation() async {
+    final raw = await _storage.read(key: _lastLocationKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map ||
+          decoded['latitude'] is! num ||
+          decoded['longitude'] is! num) {
+        return null;
+      }
+      return {
+        'latitude': (decoded['latitude'] as num).toDouble(),
+        'longitude': (decoded['longitude'] as num).toDouble(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> clearAuth() async {
     await _storage.delete(key: _accessTokenKey);
     await _storage.delete(key: _refreshTokenKey);
     await _storage.delete(key: _userProfileKey);
+    await _storage.delete(key: _lastLocationKey);
   }
 }

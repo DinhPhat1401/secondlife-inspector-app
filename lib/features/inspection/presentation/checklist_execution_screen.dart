@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
+import '../domain/inspection_report_validation.dart';
 import '../models/checklist_item.dart';
 import '../models/inspection_order.dart';
 import '../providers/inspection_provider.dart';
@@ -20,22 +21,15 @@ class _ChecklistExecutionScreenState
     extends ConsumerState<ChecklistExecutionScreen> {
   late InspectionOrder _order;
   double _conditionScore = 0;
-  String _conditionGrade = 'Chưa chấm điểm';
+  String _conditionGrade = 'Like New';
   final _sealIdController = TextEditingController();
   final _barcodeController = TextEditingController();
   final _videoUrlController = TextEditingController();
+  final _unboxingVideoUrlController = TextEditingController();
   final _overallNoteController = TextEditingController();
   bool _isGeneratingSeal = false;
   bool _isUploadingEvidence = false;
-
-  String _calculateGrade(double val) {
-    if (val >= 95) return 'S - Nguyên Bản Mới';
-    if (val >= 88) return 'A - Rất Tốt';
-    if (val >= 75) return 'B - Tốt (Ổn Định)';
-    if (val >= 50) return 'C - Trung Bình';
-    if (val > 0) return 'D - Kém (Cần Sửa Chữa)';
-    return 'Chưa chấm điểm';
-  }
+  bool _signatureConfirmed = false;
 
   @override
   void initState() {
@@ -54,15 +48,18 @@ class _ChecklistExecutionScreenState
     if (_order.videoProofUrl != null && _order.videoProofUrl!.isNotEmpty) {
       _videoUrlController.text = _order.videoProofUrl!;
     }
+    if (_order.unboxingVideoUrl != null &&
+        _order.unboxingVideoUrl!.isNotEmpty) {
+      _unboxingVideoUrlController.text = _order.unboxingVideoUrl!;
+    }
     if (_order.note != null && _order.note!.isNotEmpty) {
       _overallNoteController.text = _order.note!;
     }
-    if (_order.conditionScore != null && _order.conditionScore! > 0) {
+    if (_order.conditionScore != null) {
       _conditionScore = _order.conditionScore!.toDouble();
-      _conditionGrade =
-          _order.conditionGrade != null && _order.conditionGrade!.isNotEmpty
-          ? _order.conditionGrade!
-          : _calculateGrade(_conditionScore);
+    }
+    if (_order.conditionGrade != null && _order.conditionGrade!.isNotEmpty) {
+      _conditionGrade = _order.conditionGrade!;
     }
 
     Future.microtask(() {
@@ -224,35 +221,31 @@ class _ChecklistExecutionScreenState
     _sealIdController.dispose();
     _barcodeController.dispose();
     _videoUrlController.dispose();
+    _unboxingVideoUrlController.dispose();
     _overallNoteController.dispose();
     super.dispose();
   }
 
   void _submit(String outcome) async {
     final checklist = ref.read(inspectionProvider).currentChecklist;
-    final mandatoryItems = checklist.where((item) => item.mandatory);
-    final allMandatoryPassed =
-        mandatoryItems.isNotEmpty &&
-        mandatoryItems.every((item) => item.passed == true);
+    final evidencePhotoUrls = checklist
+        .map((item) => item.photoProofUrl?.trim() ?? '')
+        .where((url) => url.isNotEmpty)
+        .toSet();
+    final validationError = InspectionReportValidation.validate(
+      outcome: outcome,
+      conditionScore: _conditionScore,
+      conditionGrade: _conditionGrade,
+      checklist: checklist,
+      evidencePhotoCount: evidencePhotoUrls.length,
+      evidenceUploading: _isUploadingEvidence,
+      signatureConfirmed: _signatureConfirmed,
+    );
 
-    if (outcome == 'PASSED' && !allMandatoryPassed) {
+    if (validationError != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Hãy đánh giá ĐẠT tất cả hạng mục bắt buộc trước khi cấp chứng nhận.',
-          ),
-          backgroundColor: AppColors.failRed,
-        ),
-      );
-      return;
-    }
-
-    if (outcome == 'PASSED' && _conditionScore <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Vui lòng kéo thanh điểm chất lượng (Condition Score) trước khi xác nhận Đạt chuẩn!',
-          ),
+        SnackBar(
+          content: Text(validationError),
           backgroundColor: AppColors.failRed,
         ),
       );
@@ -268,8 +261,14 @@ class _ChecklistExecutionScreenState
           conditionGrade: _conditionGrade,
           tamperSealId: _sealIdController.text.trim(),
           barcode: _barcodeController.text.trim(),
-          videoProofUrl: _videoUrlController.text.trim(),
+          videoProofUrl: _order.isAtHome
+              ? _videoUrlController.text.trim()
+              : null,
+          unboxingVideoUrl: _order.isAtHome
+              ? _unboxingVideoUrlController.text.trim()
+              : null,
           note: _overallNoteController.text.trim(),
+          isAtCenter: _order.isAtCenter,
         );
 
     if (success && mounted) {
@@ -367,9 +366,17 @@ class _ChecklistExecutionScreenState
     final checklist = state.currentChecklist;
 
     final mandatoryItems = checklist.where((item) => item.mandatory);
-    final allMandatoryPassed =
-        mandatoryItems.isNotEmpty &&
-        mandatoryItems.every((item) => item.passed == true);
+    final hasPendingMandatory = mandatoryItems.any(
+      (item) => item.passed == null,
+    );
+    final allMandatoryPassed = mandatoryItems.every(
+      (item) => item.passed == true,
+    );
+    final evidencePhotoCount = checklist
+        .map((item) => item.photoProofUrl?.trim() ?? '')
+        .where((url) => url.isNotEmpty)
+        .toSet()
+        .length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Biên Bản Kỹ Thuật & Cấp Tem')),
@@ -434,15 +441,17 @@ class _ChecklistExecutionScreenState
               children: [
                 Expanded(
                   child: Text(
-                    allMandatoryPassed
+                    hasPendingMandatory
+                        ? 'Còn tiêu chí bắt buộc chưa được đánh giá.'
+                        : allMandatoryPassed
                         ? 'Tất cả tiêu chí bắt buộc đã ĐẠT CHUẨN'
-                        : 'Đánh giá từng hạng mục bắt buộc. Phải đạt tất cả mục để cấp tem PASSED.',
+                        : 'Đã đánh giá tiêu chí bắt buộc; có mục không đạt.',
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: allMandatoryPassed
+                      fontWeight: allMandatoryPassed && !hasPendingMandatory
                           ? FontWeight.bold
                           : FontWeight.normal,
-                      color: allMandatoryPassed
+                      color: allMandatoryPassed && !hasPendingMandatory
                           ? AppColors.passGreen
                           : AppColors.slate500,
                     ),
@@ -666,7 +675,6 @@ class _ChecklistExecutionScreenState
                       onChanged: (val) {
                         setState(() {
                           _conditionScore = val;
-                          _conditionGrade = _calculateGrade(val);
                         });
                       },
                     ),
@@ -698,6 +706,77 @@ class _ChecklistExecutionScreenState
                         ),
                       ],
                     ),
+                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Phân hạng ngoại quan',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.slate700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    RadioGroup<String>(
+                      groupValue:
+                          InspectionReportValidation.conditionGrades.contains(
+                            _conditionGrade,
+                          )
+                          ? _conditionGrade
+                          : null,
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _conditionGrade = value);
+                        }
+                      },
+                      child: Column(
+                        children:
+                            [
+                                  (
+                                    value: 'Like New',
+                                    title: 'Hạng S / A+ · Như mới',
+                                    detail: 'Như mới, không tì vết',
+                                  ),
+                                  (
+                                    value: 'Good',
+                                    title: 'Hạng A / B · Rất đẹp',
+                                    detail: 'Trầy xước dăm siêu nhẹ',
+                                  ),
+                                  (
+                                    value: 'Fair',
+                                    title: 'Hạng C · Đã qua sử dụng',
+                                    detail:
+                                        'Cấn móp hoặc trầy xước nhìn thấy rõ',
+                                  ),
+                                ]
+                                .map(
+                                  (grade) => RadioListTile<String>(
+                                    value: grade.value,
+                                    title: Text(grade.title),
+                                    subtitle: Text(grade.detail),
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    activeColor: AppColors.primary,
+                                  ),
+                                )
+                                .toList(),
+                      ),
+                    ),
+                    if (!InspectionReportValidation.conditionGrades.contains(
+                      _conditionGrade,
+                    ))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Hạng đang lưu: $_conditionGrade. Vui lòng chọn một phân hạng được hỗ trợ.',
+                          style: const TextStyle(
+                            color: AppColors.failRed,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -706,8 +785,10 @@ class _ChecklistExecutionScreenState
             const SizedBox(height: 20),
 
             // Section 3: Tamper Seal & Video Proof
-            const Text(
-              '3. Tem Niêm Phong Chống Tráo & Bằng Chứng Video',
+            Text(
+              _order.isAtHome
+                  ? '3. Tem Niêm Phong Chống Tráo & Bằng Chứng Video'
+                  : '3. Ghi Chú Kiểm Định',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -720,93 +801,114 @@ class _ChecklistExecutionScreenState
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    TextField(
-                      controller: _sealIdController,
-                      decoration: InputDecoration(
-                        labelText: 'Mã Tem Niêm Phong (Tamper Seal ID)',
-                        prefixIcon: const Icon(
-                          Icons.qr_code,
-                          color: AppColors.secondary,
-                        ),
-                        suffixIcon: IconButton(
-                          icon: const Icon(
-                            Icons.qr_code_scanner,
-                            color: AppColors.primary,
+                    if (_order.isAtHome) ...[
+                      TextField(
+                        controller: _sealIdController,
+                        decoration: InputDecoration(
+                          labelText: 'Mã Tem Niêm Phong (Tamper Seal ID)',
+                          prefixIcon: const Icon(
+                            Icons.qr_code,
+                            color: AppColors.secondary,
                           ),
-                          tooltip: 'Quét camera mã tem',
-                          onPressed: () async {
-                            final scanned = await context.push<String>(
-                              '/seal-scanner',
-                            );
-                            if (scanned != null && scanned.isNotEmpty) {
-                              setState(() => _sealIdController.text = scanned);
-                            }
-                          },
+                          suffixIcon: IconButton(
+                            icon: const Icon(
+                              Icons.qr_code_scanner,
+                              color: AppColors.primary,
+                            ),
+                            tooltip: 'Quét camera mã tem',
+                            onPressed: () async {
+                              final scanned = await context.push<String>(
+                                '/seal-scanner',
+                              );
+                              if (scanned != null && scanned.isNotEmpty) {
+                                setState(
+                                  () => _sealIdController.text = scanned,
+                                );
+                              }
+                            },
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _isGeneratingSeal ? null : _generateSeal,
-                        icon: _isGeneratingSeal
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _isGeneratingSeal ? null : _generateSeal,
+                          icon: _isGeneratingSeal
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.auto_awesome,
+                                  color: AppColors.primary,
+                                  size: 18,
                                 ),
-                              )
-                            : const Icon(
-                                Icons.auto_awesome,
-                                color: AppColors.primary,
-                                size: 18,
-                              ),
-                        label: Text(
-                          _isGeneratingSeal
-                              ? 'Đang sinh mã bảo mật...'
-                              : 'Sinh mã tem QR niêm phong (Checksum SHA-256)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                          label: Text(
+                            _isGeneratingSeal
+                                ? 'Đang sinh mã bảo mật...'
+                                : 'Sinh mã tem QR niêm phong (Checksum SHA-256)',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
                           ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: const BorderSide(color: AppColors.primary),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _barcodeController,
-                      decoration: const InputDecoration(
-                        labelText: 'Mã Vạch / Barcode Thân Máy',
-                        prefixIcon: Icon(
-                          Icons.barcode_reader,
-                          color: AppColors.slate600,
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _barcodeController,
+                        decoration: const InputDecoration(
+                          labelText: 'Mã Vạch / Barcode Thân Máy',
+                          prefixIcon: Icon(
+                            Icons.barcode_reader,
+                            color: AppColors.slate600,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _videoUrlController,
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Đường dẫn Video kiểm tra máy (Cloudinary / S3)',
-                        helperText:
-                            'Lưu trữ bằng chứng video kiểm định có hiệu lực trong vòng 14 ngày',
-                        prefixIcon: Icon(
-                          Icons.videocam_outlined,
-                          color: AppColors.mapBlue,
+                    ],
+                    if (_order.isAtHome) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _videoUrlController,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Đường dẫn Video kiểm tra máy (Cloudinary / S3)',
+                          helperText:
+                              'Lưu trữ bằng chứng video kiểm định có hiệu lực trong vòng 14 ngày',
+                          prefixIcon: Icon(
+                            Icons.videocam_outlined,
+                            color: AppColors.mapBlue,
+                          ),
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _unboxingVideoUrlController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Đường dẫn video khui kiện (không bắt buộc)',
+                          helperText:
+                              'Được gửi kèm biên bản nếu có video khui kiện.',
+                          prefixIcon: Icon(
+                            Icons.inventory_2_outlined,
+                            color: AppColors.mapBlue,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: _overallNoteController,
@@ -826,9 +928,67 @@ class _ChecklistExecutionScreenState
 
             const SizedBox(height: 24),
 
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: evidencePhotoCount == 0
+                    ? AppColors.failRedLight
+                    : AppColors.passGreenLight,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    evidencePhotoCount == 0
+                        ? Icons.photo_camera_back_outlined
+                        : Icons.check_circle_outline,
+                    size: 18,
+                    color: evidencePhotoCount == 0
+                        ? AppColors.failRed
+                        : AppColors.passGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Ảnh minh chứng: $evidencePhotoCount/${InspectionReportValidation.maximumEvidencePhotos} (cần ít nhất 1 ảnh)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: evidencePhotoCount == 0
+                            ? AppColors.failRed
+                            : AppColors.slate700,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            CheckboxListTile(
+              value: _signatureConfirmed,
+              onChanged: state.isSubmitting
+                  ? null
+                  : (confirmed) => setState(
+                      () => _signatureConfirmed = confirmed ?? false,
+                    ),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              title: const Text(
+                'Đính kèm chữ ký',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Bắt buộc xác nhận trước khi nộp biên bản kiểm định.',
+              ),
+            ),
+
             // Submit Buttons: PASS or FAIL
             ElevatedButton.icon(
-              onPressed: state.isSubmitting || !allMandatoryPassed
+              onPressed:
+                  state.isSubmitting ||
+                      hasPendingMandatory ||
+                      !allMandatoryPassed
                   ? null
                   : () => _submit('PASSED'),
               icon: const Icon(Icons.verified_outlined),
@@ -840,7 +1000,9 @@ class _ChecklistExecutionScreenState
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: state.isSubmitting ? null : () => _submit('FAILED'),
+              onPressed: state.isSubmitting || hasPendingMandatory
+                  ? null
+                  : () => _submit('FAILED'),
               icon: const Icon(Icons.cancel_outlined),
               label: const Text('KÝ TỪ CHỐI - KHÔNG ĐẠT YÊU CẦU (FAILED)'),
               style: OutlinedButton.styleFrom(

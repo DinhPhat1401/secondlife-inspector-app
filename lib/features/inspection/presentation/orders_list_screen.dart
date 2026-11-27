@@ -905,6 +905,8 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                     ),
                     child: Text(
                       order.isAtHome ? 'TẠI NHÀ' : 'TẠI TRUNG TÂM',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
@@ -914,27 +916,87 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                       ),
                     ),
                   ),
+                  if (order.isPreListing) ...[
+                    const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.amber.shade300),
+                      ),
+                      child: Text(
+                        'GIÁ TRỊ CAO',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.amber.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
                   const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusBg,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      order.statusLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: statusText,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusBg,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        order.statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: statusText,
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
+              if (order.canConfirmTask) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.amberLight,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.amber),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.assignment_late_outlined,
+                        size: 16,
+                        color: AppColors.secondary,
+                      ),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Chờ bạn xác nhận tiếp nhận đơn để khóa phân công',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.slate900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const Divider(height: 20, color: AppColors.slate200),
 
               Row(
@@ -1082,7 +1144,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                   Expanded(
                     child: Text(
                       order.appointmentScheduledAt != null
-                          ? dateFormatter.format(order.appointmentScheduledAt!)
+                          ? '${dateFormatter.format(order.appointmentScheduledAt!)}${order.appointmentShiftLabel.isNotEmpty ? " • ${order.appointmentShiftLabel}" : ""}'
                           : 'Chưa xếp lịch',
                       style: const TextStyle(
                         fontSize: 12,

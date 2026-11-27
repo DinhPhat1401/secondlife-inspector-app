@@ -40,8 +40,10 @@ class InspectionState {
                 o.status == 'SCHEDULED' ||
                 o.status == 'CONFIRMED_PENDING_DISPATCH' ||
                 o.status == 'DISPATCHED' ||
+                o.status == 'SHIPPING_TO_CENTER' ||
                 o.status == 'RECEIVED_AT_CENTER' ||
-                o.status == 'AWAITING_INSPECTION',
+                o.status == 'AWAITING_INSPECTION' ||
+                o.status == 'WAITING_INSPECTION',
           )
           .toList();
     } else if (activeFilter == 'INSPECTING') {
@@ -264,37 +266,26 @@ class InspectionNotifier extends Notifier<InspectionState> {
     state = state.copyWith(currentChecklist: updated);
   }
 
-  Future<bool> scheduleAppointment(
-    String orderId,
-    DateTime time,
-    String note,
-  ) async {
+  /// POST /api/v1/inspector/orders/{orderId}/confirm-task
+  Future<InspectionOrder?> confirmTask(String orderId) async {
     state = state.copyWith(isSubmitting: true, errorMessage: null);
     try {
-      final response = await _api.dio.post(
-        ApiEndpoints.scheduleAppointment(orderId),
-        data: {
-          'scheduledAt': time.toIso8601String(),
-          'appointmentTime': time.toIso8601String(),
-          'note': note,
-        },
-      );
+      final response = await _api.dio.post(ApiEndpoints.confirmTask(orderId));
       final parsed = _parseOrderDto(response.data);
       if (parsed != null) {
         _syncOrderInState(parsed, isSubmitting: false, errorMessage: null);
-        return true;
+        return parsed;
       }
-      state = state.copyWith(
-        isSubmitting: false,
-        errorMessage: 'Máy chủ không trả về đơn kiểm định đã cập nhật.',
-      );
-      return false;
+      final latest = await fetchOrderDetail(orderId);
+      state = state.copyWith(isSubmitting: false);
+      return latest;
     } catch (e) {
-      state = state.copyWith(
-        isSubmitting: false,
-        errorMessage: _extractErrorMessage(e, 'Không thể xếp lịch hẹn'),
+      final errMsg = _extractErrorMessage(
+        e,
+        'Không thể xác nhận tiếp nhận đơn kiểm định',
       );
-      return false;
+      state = state.copyWith(isSubmitting: false, errorMessage: errMsg);
+      return null;
     }
   }
 
@@ -336,26 +327,6 @@ class InspectionNotifier extends Notifier<InspectionState> {
         'Không thể bắt đầu phiên kiểm định',
       );
       await fetchOrderDetail(orderId);
-      state = state.copyWith(isSubmitting: false, errorMessage: errMsg);
-      return null;
-    }
-  }
-
-  Future<InspectionOrder?> acceptCounterAppointment(String orderId) async {
-    state = state.copyWith(isSubmitting: true, errorMessage: null);
-    try {
-      final response = await _api.dio.post(
-        '/api/v1/inspector/orders/$orderId/appointment/accept-counter',
-      );
-      final parsed = _parseOrderDto(response.data);
-      if (parsed != null) {
-        _syncOrderInState(parsed, isSubmitting: false, errorMessage: null);
-        return parsed;
-      }
-      state = state.copyWith(isSubmitting: false);
-      return null;
-    } catch (e) {
-      final errMsg = _extractErrorMessage(e, 'Không thể chấp nhận lịch hẹn');
       state = state.copyWith(isSubmitting: false, errorMessage: errMsg);
       return null;
     }

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/inspection_order.dart';
 import '../providers/inspection_provider.dart';
@@ -17,8 +19,63 @@ class MapRouteScreen extends ConsumerStatefulWidget {
 
 class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
   final MapController _mapController = MapController();
-  final LatLng _inspectorLocation = const LatLng(10.8490, 106.7750); // Thu Duc Hub
+  LatLng _inspectorLocation = const LatLng(10.8490, 106.7750); // Thu Duc Hub fallback
   InspectionOrder? _selectedOrderOnMap;
+  bool _isLocating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastLocation());
+  }
+
+  Future<void> _restoreLastLocation() async {
+    final saved = await SecureStorageService().getLastLocation();
+    if (!mounted || saved == null) return;
+    final location = LatLng(saved['latitude']!, saved['longitude']!);
+    setState(() => _inspectorLocation = location);
+    _mapController.move(location, 14.0);
+  }
+
+  Future<void> _locateInspector() async {
+    if (_isLocating) return;
+    setState(() => _isLocating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw StateError('Vui lòng bật dịch vụ vị trí trên thiết bị.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw StateError('Cần cấp quyền vị trí để xác định vị trí hiện tại.');
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+      final location = LatLng(position.latitude, position.longitude);
+      await SecureStorageService().saveLastLocation(
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      if (!mounted) return;
+      setState(() => _inspectorLocation = location);
+      _mapController.move(location, 14.0);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLocating = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,11 +88,14 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
         title: const Text('Bản Đồ Di Chuyển & Điểm Kiểm Định'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.my_location),
+            icon: _isLocating
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.my_location),
             tooltip: 'Vị trí của tôi',
-            onPressed: () {
-              _mapController.move(_inspectorLocation, 14.0);
-            },
+            onPressed: _locateInspector,
           ),
         ],
       ),
@@ -49,8 +109,16 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate:
+                    'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                subdomains: const ['a', 'b', 'c'],
                 userAgentPackageName: 'com.secondlife.secondlife_app_inspector',
+                tileProvider: NetworkTileProvider(
+                  headers: {
+                    'User-Agent':
+                        'SecondLifeInspectorApp/1.0 (com.secondlife.secondlife_app_inspector)',
+                  },
+                ),
               ),
               MarkerLayer(
                 markers: [
@@ -165,7 +233,7 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              '#${_selectedOrderOnMap!.id}',
+                              '#${_selectedOrderOnMap!.id.length > 8 ? _selectedOrderOnMap!.id.substring(0, 8) : _selectedOrderOnMap!.id}',
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primaryDark),
                             ),

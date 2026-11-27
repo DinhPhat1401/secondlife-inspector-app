@@ -3,6 +3,8 @@ import 'dart:convert';
 class InspectionOrder {
   final String id;
   final String? postId;
+  final String? preListingQuoteId;
+  final String? inspectionScope;
   final String postTitle;
   final List<String> postImageUrls;
   final double postPrice;
@@ -19,13 +21,18 @@ class InspectionOrder {
 
   final String? inspectorId;
   final String? inspectorName;
+  final bool inspectorConfirmed;
+  final DateTime? inspectorConfirmedAt;
+  final bool assignmentLocked;
 
   final String? inspectionCenterId;
   final String? inspectionCenterName;
 
   final String orderType; // AT_HOME, AT_CENTER
   final String feePayer;
+  final int? buyerFeePercent;
   final String status;
+  final String? customerStatus;
   final String? note;
 
   final double inspectionFee;
@@ -42,10 +49,13 @@ class InspectionOrder {
   final DateTime? finalPaymentPaidAt;
 
   final DateTime? appointmentScheduledAt;
+  final String? appointmentShift;
+  final String? appointmentNote;
   final String? appointmentStatus;
   final DateTime? counterScheduledAt;
   final String? counterShift;
   final String? counterNote;
+  final String? appointmentRejectionReason;
   final String? homeCheckInCode;
   final DateTime? homeCheckedInAt;
 
@@ -67,6 +77,8 @@ class InspectionOrder {
   InspectionOrder({
     required this.id,
     this.postId,
+    this.preListingQuoteId,
+    this.inspectionScope,
     required this.postTitle,
     this.postImageUrls = const [],
     required this.postPrice,
@@ -80,11 +92,16 @@ class InspectionOrder {
     this.buyerAddress,
     this.inspectorId,
     this.inspectorName,
+    this.inspectorConfirmed = false,
+    this.inspectorConfirmedAt,
+    this.assignmentLocked = false,
     this.inspectionCenterId,
     this.inspectionCenterName,
     required this.orderType,
     required this.feePayer,
+    this.buyerFeePercent,
     required this.status,
+    this.customerStatus,
     this.note,
     this.inspectionFee = 0.0,
     this.travelDistanceKm = 0.0,
@@ -98,10 +115,13 @@ class InspectionOrder {
     this.finalPaymentDeadline,
     this.finalPaymentPaidAt,
     this.appointmentScheduledAt,
+    this.appointmentShift,
+    this.appointmentNote,
     this.appointmentStatus,
     this.counterScheduledAt,
     this.counterShift,
     this.counterNote,
+    this.appointmentRejectionReason,
     this.homeCheckInCode,
     this.homeCheckedInAt,
     this.tamperSealId,
@@ -114,8 +134,8 @@ class InspectionOrder {
     this.conditionGrade,
     this.appealStatus,
     this.appealDeadline,
-    this.latitude = 10.7769,
-    this.longitude = 106.7009,
+    this.latitude = 0.0,
+    this.longitude = 0.0,
   });
 
   static DateTime? _parseDate(dynamic value) {
@@ -184,9 +204,19 @@ class InspectionOrder {
       }
     }
 
+    final buyerDelivery = json['buyerDeliveryAddress'];
+    double parsedLat = _parseDouble(json['latitude'], 0.0);
+    double parsedLng = _parseDouble(json['longitude'], 0.0);
+    if (parsedLat == 0.0 && parsedLng == 0.0 && buyerDelivery is Map) {
+      parsedLat = _parseDouble(buyerDelivery['latitude'], 0.0);
+      parsedLng = _parseDouble(buyerDelivery['longitude'], 0.0);
+    }
+
     return InspectionOrder(
       id: json['id']?.toString() ?? '',
       postId: json['postId']?.toString(),
+      preListingQuoteId: json['preListingQuoteId']?.toString(),
+      inspectionScope: json['inspectionScope']?.toString(),
       postTitle: json['postTitle']?.toString() ?? '',
       postImageUrls: images,
       postPrice: _parseDouble(json['postPrice'], 0.0),
@@ -200,11 +230,18 @@ class InspectionOrder {
       buyerAddress: json['buyerAddress']?.toString(),
       inspectorId: json['inspectorId']?.toString(),
       inspectorName: json['inspectorName']?.toString() ?? '',
+      inspectorConfirmed: json['inspectorConfirmed'] == true,
+      inspectorConfirmedAt: _parseDate(json['inspectorConfirmedAt']),
+      assignmentLocked: json['assignmentLocked'] == true,
       inspectionCenterId: json['inspectionCenterId']?.toString(),
       inspectionCenterName: json['inspectionCenterName']?.toString(),
       orderType: json['orderType']?.toString() ?? 'AT_HOME',
       feePayer: json['feePayer']?.toString() ?? 'SPLIT_50_50',
+      buyerFeePercent: json['buyerFeePercent'] is num
+          ? (json['buyerFeePercent'] as num).toInt()
+          : null,
       status: json['status']?.toString() ?? 'SCHEDULED',
+      customerStatus: json['customerStatus']?.toString(),
       note: rawNote,
       inspectionFee: _parseDouble(json['inspectionFee'], 0.0),
       travelDistanceKm: _parseDouble(json['travelDistanceKm'], 0.0),
@@ -218,10 +255,13 @@ class InspectionOrder {
       finalPaymentDeadline: _parseDate(json['finalPaymentDeadline']),
       finalPaymentPaidAt: _parseDate(json['finalPaymentPaidAt']),
       appointmentScheduledAt: _parseDate(json['appointmentScheduledAt']),
+      appointmentShift: json['appointmentShift']?.toString(),
+      appointmentNote: json['appointmentNote']?.toString(),
       appointmentStatus: json['appointmentStatus']?.toString(),
       counterScheduledAt: _parseDate(json['counterScheduledAt']),
       counterShift: json['counterShift']?.toString(),
       counterNote: json['counterNote']?.toString(),
+      appointmentRejectionReason: json['appointmentRejectionReason']?.toString(),
       homeCheckInCode: json['homeCheckInCode']?.toString(),
       homeCheckedInAt: _parseDate(json['homeCheckedInAt']),
       tamperSealId: json['tamperSealId']?.toString(),
@@ -234,21 +274,71 @@ class InspectionOrder {
       conditionGrade: json['conditionGrade']?.toString(),
       appealStatus: json['appealStatus']?.toString(),
       appealDeadline: _parseDate(json['appealDeadline']),
-      latitude: _parseDouble(json['latitude'], 0.0),
-      longitude: _parseDouble(json['longitude'], 0.0),
+      latitude: parsedLat,
+      longitude: parsedLng,
     );
   }
 
   bool get isAtHome => orderType == 'AT_HOME';
   bool get isAtCenter => orderType == 'AT_CENTER';
+  bool get isPreListing =>
+      inspectionScope?.toUpperCase() == 'PRE_LISTING' ||
+      (preListingQuoteId != null && preListingQuoteId!.isNotEmpty);
+  bool get hasBuyer =>
+      !isPreListing && (buyerName.trim().isNotEmpty || (buyerId != null && buyerId!.isNotEmpty));
   bool get isCompleted => status == 'PASSED' || status == 'FAILED' || status == 'COMPLETED';
+
+  bool get canConfirmTask {
+    if (inspectorConfirmed) return false;
+    const readyStatuses = {
+      'DISPATCHED',
+      'SCHEDULED',
+      'SHIPPING_TO_CENTER',
+      'INSPECTING',
+      'RECEIVED_AT_CENTER',
+      'AWAITING_INSPECTION',
+      'WAITING_INSPECTION',
+    };
+    if (!readyStatuses.contains(status)) return false;
+    if (isAtHome && appointmentStatus?.toUpperCase() != 'CONFIRMED') {
+      return false;
+    }
+    return true;
+  }
+
+  bool get canStartInspection {
+    const startableStatuses = {
+      'SCHEDULED',
+      'CONFIRMED_PENDING_DISPATCH',
+      'DISPATCHED',
+      'RECEIVED_AT_CENTER',
+      'AWAITING_INSPECTION',
+      'WAITING_INSPECTION',
+    };
+    return startableStatuses.contains(status);
+  }
+
+  String get appointmentShiftLabel {
+    switch (appointmentShift?.toUpperCase()) {
+      case 'MORNING':
+        return 'Ca sáng (08:30 - 12:00)';
+      case 'AFTERNOON':
+        return 'Ca chiều (13:30 - 17:30)';
+      default:
+        return appointmentShift ?? '';
+    }
+  }
 
   String get statusLabel {
     switch (status) {
       case 'WAITING_SELLER_APPROVAL':
         return 'Chờ người bán duyệt';
+      case 'WAITING_BUYER_APPROVAL':
+        return 'Chờ người mua xác nhận';
       case 'WAITING_FEE_PAYMENT':
         return 'Chờ ký quỹ phí';
+      case 'PRE_LISTING_INSPECTION_PENDING':
+        return 'Chờ kiểm định trước đăng';
       case 'CONFIRMED_PENDING_DISPATCH':
         return 'Chờ điều phối';
       case 'DISPATCHED':
@@ -260,6 +350,7 @@ class InspectionOrder {
       case 'RECEIVED_AT_CENTER':
         return 'Đã nhận tại Trung tâm';
       case 'AWAITING_INSPECTION':
+      case 'WAITING_INSPECTION':
         return 'Chờ kiểm định';
       case 'INSPECTING':
         return 'Đang kiểm định';
@@ -281,6 +372,8 @@ class InspectionOrder {
   InspectionOrder copyWith({
     String? id,
     String? postId,
+    String? preListingQuoteId,
+    String? inspectionScope,
     String? postTitle,
     List<String>? postImageUrls,
     double? postPrice,
@@ -294,11 +387,16 @@ class InspectionOrder {
     String? buyerAddress,
     String? inspectorId,
     String? inspectorName,
+    bool? inspectorConfirmed,
+    DateTime? inspectorConfirmedAt,
+    bool? assignmentLocked,
     String? inspectionCenterId,
     String? inspectionCenterName,
     String? orderType,
     String? feePayer,
+    int? buyerFeePercent,
     String? status,
+    String? customerStatus,
     String? note,
     double? inspectionFee,
     double? travelDistanceKm,
@@ -312,10 +410,13 @@ class InspectionOrder {
     DateTime? finalPaymentDeadline,
     DateTime? finalPaymentPaidAt,
     DateTime? appointmentScheduledAt,
+    String? appointmentShift,
+    String? appointmentNote,
     String? appointmentStatus,
     DateTime? counterScheduledAt,
     String? counterShift,
     String? counterNote,
+    String? appointmentRejectionReason,
     String? homeCheckInCode,
     DateTime? homeCheckedInAt,
     String? tamperSealId,
@@ -334,6 +435,8 @@ class InspectionOrder {
     return InspectionOrder(
       id: id ?? this.id,
       postId: postId ?? this.postId,
+      preListingQuoteId: preListingQuoteId ?? this.preListingQuoteId,
+      inspectionScope: inspectionScope ?? this.inspectionScope,
       postTitle: postTitle ?? this.postTitle,
       postImageUrls: postImageUrls ?? this.postImageUrls,
       postPrice: postPrice ?? this.postPrice,
@@ -347,11 +450,16 @@ class InspectionOrder {
       buyerAddress: buyerAddress ?? this.buyerAddress,
       inspectorId: inspectorId ?? this.inspectorId,
       inspectorName: inspectorName ?? this.inspectorName,
+      inspectorConfirmed: inspectorConfirmed ?? this.inspectorConfirmed,
+      inspectorConfirmedAt: inspectorConfirmedAt ?? this.inspectorConfirmedAt,
+      assignmentLocked: assignmentLocked ?? this.assignmentLocked,
       inspectionCenterId: inspectionCenterId ?? this.inspectionCenterId,
       inspectionCenterName: inspectionCenterName ?? this.inspectionCenterName,
       orderType: orderType ?? this.orderType,
       feePayer: feePayer ?? this.feePayer,
+      buyerFeePercent: buyerFeePercent ?? this.buyerFeePercent,
       status: status ?? this.status,
+      customerStatus: customerStatus ?? this.customerStatus,
       note: note ?? this.note,
       inspectionFee: inspectionFee ?? this.inspectionFee,
       travelDistanceKm: travelDistanceKm ?? this.travelDistanceKm,
@@ -365,10 +473,13 @@ class InspectionOrder {
       finalPaymentDeadline: finalPaymentDeadline ?? this.finalPaymentDeadline,
       finalPaymentPaidAt: finalPaymentPaidAt ?? this.finalPaymentPaidAt,
       appointmentScheduledAt: appointmentScheduledAt ?? this.appointmentScheduledAt,
+      appointmentShift: appointmentShift ?? this.appointmentShift,
+      appointmentNote: appointmentNote ?? this.appointmentNote,
       appointmentStatus: appointmentStatus ?? this.appointmentStatus,
       counterScheduledAt: counterScheduledAt ?? this.counterScheduledAt,
       counterShift: counterShift ?? this.counterShift,
       counterNote: counterNote ?? this.counterNote,
+      appointmentRejectionReason: appointmentRejectionReason ?? this.appointmentRejectionReason,
       homeCheckInCode: homeCheckInCode ?? this.homeCheckInCode,
       homeCheckedInAt: homeCheckedInAt ?? this.homeCheckedInAt,
       tamperSealId: tamperSealId ?? this.tamperSealId,

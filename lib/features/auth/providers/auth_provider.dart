@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/storage/secure_storage_service.dart';
+import '../../../core/auth/role_codes.dart';
 
 class AuthState {
   final bool isAuthenticated;
@@ -22,6 +23,7 @@ class AuthState {
   final double rating;
   final int completedJobs;
   final double monthlyEarnings;
+  final List<String> roles;
 
   const AuthState({
     this.isAuthenticated = false,
@@ -40,7 +42,10 @@ class AuthState {
     this.rating = 0.0,
     this.completedJobs = 0,
     this.monthlyEarnings = 0.0,
+    this.roles = const [],
   });
+
+  bool get hasInspectorRole => roles.contains('INSPECTOR');
 
   AuthState copyWith({
     bool? isAuthenticated,
@@ -59,6 +64,7 @@ class AuthState {
     double? rating,
     int? completedJobs,
     double? monthlyEarnings,
+    List<String>? roles,
   }) {
     return AuthState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
@@ -77,6 +83,7 @@ class AuthState {
       rating: rating ?? this.rating,
       completedJobs: completedJobs ?? this.completedJobs,
       monthlyEarnings: monthlyEarnings ?? this.monthlyEarnings,
+      roles: roles ?? this.roles,
     );
   }
 }
@@ -123,16 +130,32 @@ class AuthNotifier extends Notifier<AuthState> {
       final raw = response.data;
       final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
       if (data is Map<String, dynamic>) {
+        final roles = normalizeRoleCodes(data['roles']);
+        if (!roles.contains('INSPECTOR')) {
+          await _storage.clearAuth();
+          state = const AuthState(
+            isAuthenticated: false,
+            isLoading: false,
+            errorMessage:
+                'Tài khoản này không có quyền truy cập ứng dụng kiểm định.',
+          );
+          return;
+        }
         state = state.copyWith(
           isAuthenticated: true,
           isLoading: false,
+          roles: roles,
           inspectorId: data['id']?.toString() ?? state.inspectorId,
-          inspectorName: data['fullName'] ?? data['name'] ?? state.inspectorName,
+          inspectorName:
+              data['fullName'] ?? data['name'] ?? state.inspectorName,
           email: data['email'] ?? state.email,
           badgeCode: data['badgeCode']?.toString() ?? state.badgeCode,
           stationHubId: data['stationHubId']?.toString() ?? state.stationHubId,
-          stationHubName: data['stationHubName']?.toString() ?? state.stationHubName,
-          certificationTitle: data['certificationTitle']?.toString() ?? state.certificationTitle,
+          stationHubName:
+              data['stationHubName']?.toString() ?? state.stationHubName,
+          certificationTitle:
+              data['certificationTitle']?.toString() ??
+              state.certificationTitle,
           phone: data['phone']?.toString() ?? state.phone,
           avatarUrl: data['avatarUrl']?.toString() ?? state.avatarUrl,
         );
@@ -145,14 +168,17 @@ class AuthNotifier extends Notifier<AuthState> {
         state = const AuthState(isAuthenticated: false, isLoading: false);
         return;
       }
-      // If offline/network error, allow cached user if present
-      if (user != null) {
+      // Only trust a cached session after a previous API response stored the
+      // actual backend roles. Older builds wrote a hard-coded role field.
+      if (user != null && hasInspectorRole(user['roles'])) {
         state = state.copyWith(
           isAuthenticated: true,
           isLoading: false,
+          roles: normalizeRoleCodes(user['roles']),
           email: user['email'] ?? state.email,
           inspectorId: user['id']?.toString() ?? state.inspectorId,
-          inspectorName: user['fullName'] ?? user['name'] ?? state.inspectorName,
+          inspectorName:
+              user['fullName'] ?? user['name'] ?? state.inspectorName,
           badgeCode: user['badgeCode']?.toString(),
           stationHubId: user['stationHubId']?.toString(),
           stationHubName: user['stationHubName']?.toString(),
@@ -163,13 +189,15 @@ class AuthNotifier extends Notifier<AuthState> {
         return;
       }
     } catch (_) {
-      if (user != null) {
+      if (user != null && hasInspectorRole(user['roles'])) {
         state = state.copyWith(
           isAuthenticated: true,
           isLoading: false,
+          roles: normalizeRoleCodes(user['roles']),
           email: user['email'] ?? state.email,
           inspectorId: user['id']?.toString() ?? state.inspectorId,
-          inspectorName: user['fullName'] ?? user['name'] ?? state.inspectorName,
+          inspectorName:
+              user['fullName'] ?? user['name'] ?? state.inspectorName,
         );
         return;
       }
@@ -179,30 +207,50 @@ class AuthNotifier extends Notifier<AuthState> {
     state = const AuthState(isAuthenticated: false, isLoading: false);
   }
 
-  Future<void> fetchProfile() async {
+  Future<bool> fetchProfile() async {
     try {
       final response = await _apiClient.dio.get(ApiEndpoints.me);
       final raw = response.data;
       final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
       if (data is Map<String, dynamic>) {
+        final roles = normalizeRoleCodes(data['roles']);
+        if (!roles.contains('INSPECTOR')) {
+          await _storage.clearAuth();
+          state = const AuthState(
+            isAuthenticated: false,
+            isLoading: false,
+            errorMessage:
+                'Tài khoản này không có quyền truy cập ứng dụng kiểm định.',
+          );
+          return false;
+        }
         state = state.copyWith(
+          isAuthenticated: true,
+          roles: roles,
           inspectorId: data['id']?.toString() ?? state.inspectorId,
-          inspectorName: data['fullName'] ?? data['name'] ?? state.inspectorName,
+          inspectorName:
+              data['fullName'] ?? data['name'] ?? state.inspectorName,
           email: data['email'] ?? state.email,
           badgeCode: data['badgeCode']?.toString() ?? state.badgeCode,
           stationHubId: data['stationHubId']?.toString() ?? state.stationHubId,
-          stationHubName: data['stationHubName']?.toString() ?? state.stationHubName,
-          certificationTitle: data['certificationTitle']?.toString() ?? state.certificationTitle,
+          stationHubName:
+              data['stationHubName']?.toString() ?? state.stationHubName,
+          certificationTitle:
+              data['certificationTitle']?.toString() ??
+              state.certificationTitle,
           phone: data['phone']?.toString() ?? state.phone,
           avatarUrl: data['avatarUrl']?.toString() ?? state.avatarUrl,
         );
         await _storage.saveUser(Map<String, dynamic>.from(data));
+        return true;
       }
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         await logout();
+        return false;
       }
     } catch (_) {}
+    return state.hasInspectorRole;
   }
 
   Future<bool> login(String email, String password) async {
@@ -211,10 +259,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final response = await _apiClient.dio.post(
         ApiEndpoints.login,
-        data: {
-          'email': email.trim().toLowerCase(),
-          'password': password,
-        },
+        data: {'email': email.trim().toLowerCase(), 'password': password},
       );
 
       final raw = response.data;
@@ -242,10 +287,23 @@ class AuthNotifier extends Notifier<AuthState> {
         return false;
       }
 
-      await _storage.saveTokens(
-        accessToken: token,
-        refreshToken: refreshToken,
+      final actualRoles = normalizeRoleCodes(
+        data is Map<String, dynamic>
+            ? data['roles'] ?? userMap['roles']
+            : userMap['roles'],
       );
+      if (!actualRoles.contains('INSPECTOR')) {
+        await _storage.clearAuth();
+        state = state.copyWith(
+          isAuthenticated: false,
+          isLoading: false,
+          errorMessage:
+              'Tài khoản này không có quyền truy cập ứng dụng kiểm định.',
+        );
+        return false;
+      }
+
+      await _storage.saveTokens(accessToken: token, refreshToken: refreshToken);
 
       final resolvedName = userMap['fullName'] ?? userMap['name'] ?? email;
       final resolvedId = userMap['id']?.toString() ?? '';
@@ -254,23 +312,24 @@ class AuthNotifier extends Notifier<AuthState> {
         'id': resolvedId,
         'email': email,
         'fullName': resolvedName,
-        'role': 'INSPECTOR',
+        'roles': actualRoles,
       });
 
       state = state.copyWith(
         isAuthenticated: true,
         isLoading: false,
+        roles: actualRoles,
         email: email,
         inspectorId: resolvedId,
         inspectorName: resolvedName,
       );
 
-      await fetchProfile();
-      return true;
+      return await fetchProfile();
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Email hoặc mật khẩu không chính xác hoặc lỗi kết nối máy chủ.',
+        errorMessage:
+            'Email hoặc mật khẩu không chính xác hoặc lỗi kết nối máy chủ.',
       );
       return false;
     }
@@ -280,7 +339,10 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final refreshToken = await _storage.getRefreshToken();
       if (refreshToken != null) {
-        await _apiClient.dio.post('/api/auth/logout', data: {'refreshToken': refreshToken});
+        await _apiClient.dio.post(
+          '/api/auth/logout',
+          data: {'refreshToken': refreshToken},
+        );
       }
     } catch (_) {}
     await _storage.clearAuth();
