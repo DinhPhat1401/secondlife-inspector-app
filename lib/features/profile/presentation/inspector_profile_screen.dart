@@ -1,13 +1,423 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/network/error_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../inspection/providers/inspector_stats_provider.dart';
 
 class InspectorProfileScreen extends ConsumerWidget {
   const InspectorProfileScreen({super.key});
+
+  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.logout_rounded, color: AppColors.failRed),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Xác nhận đăng xuất',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Bạn có chắc chắn muốn kết thúc ca trực và đăng xuất khỏi tài khoản kỹ thuật viên?',
+          style: TextStyle(fontSize: 14, color: AppColors.slate700),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.failRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Đăng xuất'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(authProvider.notifier).logout();
+    if (context.mounted) {
+      context.go('/login');
+    }
+  }
+
+  Future<void> _callHotline(BuildContext context) async {
+    final uri = Uri(scheme: 'tel', path: '19008821');
+    if (!await launchUrl(uri)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể mở trình gọi điện. Hotline: 1900 8821'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showEditProfileSheet(
+    BuildContext context,
+    WidgetRef ref,
+    AuthState auth,
+  ) async {
+    final nameCtrl = TextEditingController(text: auth.inspectorName);
+    final phoneCtrl = TextEditingController(text: auth.phone ?? '');
+    final formKey = GlobalKey<FormState>();
+    bool saving = false;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            top: 18,
+            left: 20,
+            right: 20,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Chỉnh sửa thông tin kỹ thuật viên',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    initialValue: auth.email,
+                    readOnly: true,
+                    decoration: InputDecoration(
+                      labelText: 'Email tài khoản',
+                      prefixIcon: const Icon(Icons.email_outlined),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Họ và tên',
+                      prefixIcon: const Icon(Icons.person_outline),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    validator: (val) => (val == null || val.trim().length < 2)
+                        ? 'Họ và tên phải có ít nhất 2 ký tự'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: 'Số điện thoại liên hệ',
+                      prefixIcon: const Icon(Icons.phone_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    validator: (val) {
+                      final trimmed = val?.trim() ?? '';
+                      if (trimmed.isNotEmpty &&
+                          !RegExp(r'^[0-9+\-\s]{9,15}$').hasMatch(trimmed)) {
+                        return 'Số điện thoại không hợp lệ';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            if (!formKey.currentState!.validate()) return;
+                            setSheetState(() => saving = true);
+                            try {
+                              await ref
+                                  .read(authProvider.notifier)
+                                  .updateProfile(
+                                    fullName: nameCtrl.text.trim(),
+                                    phone: phoneCtrl.text.trim(),
+                                  );
+                              if (ctx.mounted) Navigator.pop(ctx, true);
+                            } catch (e) {
+                              setSheetState(() => saving = false);
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      e is AppException
+                                          ? e.message
+                                          : 'Không thể cập nhật hồ sơ.',
+                                    ),
+                                    backgroundColor: AppColors.failRed,
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: saving
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Lưu thay đổi'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã cập nhật thông tin kỹ thuật viên.')),
+      );
+    }
+  }
+
+  Future<void> _showChangePasswordDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool saving = false;
+
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, color: AppColors.primary),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Đổi mật khẩu',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: currentCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mật khẩu hiện tại',
+                    ),
+                    validator: (val) => (val == null || val.isEmpty)
+                        ? 'Vui lòng nhập mật khẩu hiện tại'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: newCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mật khẩu mới (tối thiểu 8 ký tự)',
+                    ),
+                    validator: (val) => (val == null || val.length < 8)
+                        ? 'Mật khẩu mới cần ít nhất 8 ký tự'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: confirmCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Xác nhận mật khẩu mới',
+                    ),
+                    validator: (val) => val != newCtrl.text
+                        ? 'Mật khẩu xác nhận không khớp'
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await ref.read(authProvider.notifier).changePassword(
+                              currentPassword: currentCtrl.text,
+                              newPassword: newCtrl.text,
+                              confirmPassword: confirmCtrl.text,
+                            );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                e is AppException
+                                    ? e.message
+                                    : 'Không thể đổi mật khẩu.',
+                              ),
+                              backgroundColor: AppColors.failRed,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Cập nhật'),
+            ),
+          ],
+        ),
+      ),
+    );
+    currentCtrl.dispose();
+    newCtrl.dispose();
+    confirmCtrl.dispose();
+    if (changed == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đổi mật khẩu thành công.')),
+      );
+    }
+  }
+
+  void _showStandardsSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.9,
+        minChildSize: 0.45,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          children: const [
+            Row(
+              children: [
+                Icon(Icons.menu_book_outlined, color: AppColors.primary),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Sổ Tay Quy Chuẩn Kiểm Định 2026',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            Divider(height: 22),
+            Text(
+              '1. Phân hạng tình trạng thiết bị (Grade)',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            SizedBox(height: 6),
+            Text(
+              '• Hạng A (90–100 điểm): Hoạt động hoàn hảo, ngoại hình như mới, nguyên bản.\n'
+              '• Hạng B (75–89 điểm): Hoạt động tốt, có trầy xước nhẹ theo thời gian sử dụng.\n'
+              '• Hạng C (60–74 điểm): Hoạt động đạt tiêu chuẩn cơ bản, ngoại hình cũ hoặc hao mòn rõ.\n'
+              '• Không đạt (< 60 điểm hoặc lỗi an toàn điện/vận hành): Đánh dấu FAILED và ghi rõ hạng mục lỗi.',
+              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
+            ),
+            SizedBox(height: 14),
+            Text(
+              '2. Yêu cầu bằng chứng & Tem niêm phong số',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            SizedBox(height: 6),
+            Text(
+              '• Đơn tại nhà (AT_HOME): Bắt buộc nhập mã check-in từ Người bán trước khi bắt đầu.\n'
+              '• Mọi hạng mục KHÔNG ĐẠT cần ghi chú nguyên nhân và đính kèm ảnh minh chứng.\n'
+              '• Với đơn ĐẠT tại Hub (AT_CENTER): Bắt buộc sinh/quét mã tem niêm phong số chuẩn trước khi nộp biên bản.\n'
+              '• Sau khi nộp biên bản, dữ liệu kiểm định sẽ được khóa bất biến để phục vụ đối soát Escrow.',
+              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,12 +448,7 @@ class InspectorProfileScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.logout, color: AppColors.failRed),
             tooltip: 'Đăng xuất',
-            onPressed: () async {
-              await ref.read(authProvider.notifier).logout();
-              if (context.mounted) {
-                context.go('/login');
-              }
-            },
+            onPressed: () => _confirmLogout(context, ref),
           ),
         ],
       ),
@@ -137,40 +542,45 @@ class InspectorProfileScreen extends ConsumerWidget {
                               const SizedBox(height: 8),
                               Row(
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.3,
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
                                       ),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: Colors.amber.withValues(
-                                          alpha: 0.6,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.3,
                                         ),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.badge_outlined,
-                                          size: 12,
-                                          color: Colors.amber,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          badgeCode,
-                                          style: const TextStyle(
-                                            color: Colors.amber,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: Colors.amber.withValues(
+                                            alpha: 0.6,
                                           ),
                                         ),
-                                      ],
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.badge_outlined,
+                                            size: 12,
+                                            color: Colors.amber,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              badgeCode,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.amber,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -184,34 +594,40 @@ class InspectorProfileScreen extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _buildProfileStat(
-                          'Đơn Đã Xử Lý',
-                          '${stats?.completedJobs ?? auth.completedJobs}',
+                        Expanded(
+                          child: _buildProfileStat(
+                            'Đơn Đã Xử Lý',
+                            '${stats?.completedJobs ?? auth.completedJobs}',
+                          ),
                         ),
                         Container(height: 32, width: 1, color: Colors.white24),
-                        _buildProfileStat(
-                          'Đánh Giá KTV',
-                          ((stats?.completedJobs ?? auth.completedJobs) > 0 &&
-                                  (stats?.averageRating ?? 0.0) > 0)
-                              ? (stats!.averageRating).toStringAsFixed(1)
-                              : '--',
-                          icon:
-                              ((stats?.completedJobs ?? auth.completedJobs) >
-                                      0 &&
-                                  (stats?.averageRating ?? 0.0) > 0)
-                              ? const Icon(
-                                  Icons.star_rounded,
-                                  size: 16,
-                                  color: Colors.amber,
-                                )
-                              : null,
+                        Expanded(
+                          child: _buildProfileStat(
+                            'Đánh Giá KTV',
+                            ((stats?.completedJobs ?? auth.completedJobs) > 0 &&
+                                    (stats?.averageRating ?? 0.0) > 0)
+                                ? (stats!.averageRating).toStringAsFixed(1)
+                                : '--',
+                            icon:
+                                ((stats?.completedJobs ?? auth.completedJobs) >
+                                        0 &&
+                                    (stats?.averageRating ?? 0.0) > 0)
+                                ? const Icon(
+                                    Icons.star_rounded,
+                                    size: 16,
+                                    color: Colors.amber,
+                                  )
+                                : null,
+                          ),
                         ),
                         Container(height: 32, width: 1, color: Colors.white24),
-                        _buildProfileStat(
-                          'Đúng Hẹn',
-                          ((stats?.completedJobs ?? auth.completedJobs) > 0)
-                              ? '${(stats?.onTimeRate ?? 0.0).toStringAsFixed(1)}%'
-                              : '--',
+                        Expanded(
+                          child: _buildProfileStat(
+                            'Đúng Hẹn',
+                            ((stats?.completedJobs ?? auth.completedJobs) > 0)
+                                ? '${(stats?.onTimeRate ?? 0.0).toStringAsFixed(1)}%'
+                                : '--',
+                          ),
                         ),
                       ],
                     ),
@@ -295,6 +711,46 @@ class InspectorProfileScreen extends ConsumerWidget {
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(
+                        Icons.edit_outlined,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text(
+                        'Chỉnh sửa hồ sơ cá nhân',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Cập nhật họ tên và số điện thoại liên hệ kỹ thuật viên',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                      onTap: () => _showEditProfileSheet(context, ref, auth),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.lock_outline_rounded,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text(
+                        'Đổi mật khẩu',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Cập nhật mật khẩu đăng nhập tài khoản kỹ thuật viên',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                      onTap: () => _showChangePasswordDialog(context, ref),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(
                         Icons.menu_book_outlined,
                         color: AppColors.primary,
                       ),
@@ -306,19 +762,11 @@ class InspectorProfileScreen extends ConsumerWidget {
                         ),
                       ),
                       subtitle: const Text(
-                        'Quy trình kiểm tra 20 bước & chuẩn dán tem niêm phong số',
+                        'Quy trình kiểm tra & chuẩn dán tem niêm phong số',
                         style: TextStyle(fontSize: 12),
                       ),
                       trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Quy chuẩn kỹ thuật đã đồng bộ phiên bản 2026.',
-                            ),
-                          ),
-                        );
-                      },
+                      onTap: () => _showStandardsSheet(context),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -342,7 +790,7 @@ class InspectorProfileScreen extends ConsumerWidget {
                         size: 18,
                         color: AppColors.primary,
                       ),
-                      onTap: () {},
+                      onTap: () => _callHotline(context),
                     ),
                   ],
                 ),
@@ -350,26 +798,25 @@ class InspectorProfileScreen extends ConsumerWidget {
               const SizedBox(height: 24),
 
               // End shift / Logout
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await ref.read(authProvider.notifier).logout();
-                  if (context.mounted) {
-                    context.go('/login');
-                  }
-                },
-                icon: const Icon(Icons.exit_to_app, color: AppColors.failRed),
-                label: const Text(
-                  'KẾT THÚC CA TRỰC (ĐĂNG XUẤT)',
-                  style: TextStyle(
-                    color: AppColors.failRed,
-                    fontWeight: FontWeight.bold,
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _confirmLogout(context, ref),
+                  icon: const Icon(Icons.exit_to_app, color: AppColors.failRed),
+                  label: const Text(
+                    'KẾT THÚC CA TRỰC (ĐĂNG XUẤT)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.failRed,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.failRed),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.failRed),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                   ),
                 ),
               ),

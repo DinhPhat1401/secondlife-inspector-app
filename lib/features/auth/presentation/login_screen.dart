@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,8 +15,12 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'inspector@secondlife.com');
-  final _passwordController = TextEditingController(text: '123456');
+  final _emailController = TextEditingController(
+    text: kDebugMode ? 'inspector@secondlife.com' : '',
+  );
+  final _passwordController = TextEditingController(
+    text: kDebugMode ? '123456' : '',
+  );
   bool _obscurePassword = true;
 
   @override
@@ -279,19 +284,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                   ),
 
-                  const SizedBox(height: 20),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _emailController.text = 'inspector@secondlife.com';
-                      _passwordController.text = '123456';
-                    },
-                    icon: const Icon(Icons.touch_app, size: 18),
-                    label: const Text('Điền mẫu tài khoản KTV thử nghiệm'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.slate700,
-                      side: const BorderSide(color: AppColors.slate200),
+                  if (kDebugMode) ...[
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        _emailController.text = 'inspector@secondlife.com';
+                        _passwordController.text = '123456';
+                      },
+                      icon: const Icon(Icons.touch_app, size: 18),
+                      label: const Text('Điền mẫu tài khoản KTV thử nghiệm'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.slate700,
+                        side: const BorderSide(color: AppColors.slate200),
+                      ),
                     ),
-                  ),
+                  ],
 
                   const SizedBox(height: 16),
                   // Backend URL config button

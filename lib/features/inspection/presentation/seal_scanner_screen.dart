@@ -42,16 +42,38 @@ class _SealScannerScreenState extends ConsumerState<SealScannerScreen> {
     }
   }
 
-  void _processSealCode(String rawCode) {
+  Future<void> _processSealCode(String rawCode) async {
     String cleanCode = rawCode.trim();
     if (cleanCode.contains('/seal/')) {
       cleanCode = cleanCode.split('/seal/').last;
+    }
+    cleanCode = cleanCode
+        .split('?')
+        .first
+        .split('#')
+        .first
+        .replaceAll(RegExp(r'/+$'), '')
+        .trim();
+
+    if (cleanCode.isEmpty) {
+      if (mounted) {
+        setState(() => _isScanned = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Vui lòng nhập hoặc quét mã tem niêm phong hợp lệ.'),
+          ),
+        );
+      }
+      return;
     }
 
     if (Navigator.canPop(context)) {
       Navigator.pop(context, cleanCode);
     } else {
-      context.push('/seal-verification', extra: cleanCode);
+      await context.push('/seal-verification', extra: cleanCode);
+      if (mounted) {
+        setState(() => _isScanned = false);
+      }
     }
   }
 

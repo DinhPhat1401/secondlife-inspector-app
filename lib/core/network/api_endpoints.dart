@@ -2,6 +2,9 @@ class ApiEndpoints {
   // Auth
   static const String login = '/api/auth/login';
   static const String register = '/api/auth/register';
+  static const String refresh = '/api/auth/refresh';
+  static const String logout = '/api/auth/logout';
+  static const String changePassword = '/api/auth/change-password';
   static const String me = '/api/v1/users/me';
 
   // Inspector Execution Station
@@ -21,10 +24,11 @@ class ApiEndpoints {
 
   // Inspection & Tamper Seal Public / General
   static String orderDetails(String orderId) => '/api/v1/inspection/orders/$orderId';
-  static String sealVerification(String tamperSealId) => '/api/v1/inspection/seal/$tamperSealId';
+  static String sealVerification(String tamperSealId) =>
+      '/api/v1/inspection/seal/${Uri.encodeComponent(tamperSealId)}';
   static const String recordSealScan = '/api/v1/inspection/seal/scan';
 
-  // Notifications, Chats & Wallet
+  // Notifications & Chats
   static const String notifications = '/api/v1/notifications';
   static String markNotificationRead(String id) => '/api/v1/notifications/$id/read';
   static const String markAllNotificationsRead = '/api/v1/notifications/read-all';

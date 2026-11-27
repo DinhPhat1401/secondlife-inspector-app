@@ -2,23 +2,41 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import '../config/app_config.dart';
 import '../storage/secure_storage_service.dart';
+import 'api_endpoints.dart';
 
 class ApiClient {
-  static final ApiClient _instance = ApiClient._internal();
-  factory ApiClient({SecureStorageService? storageService}) => _instance;
+  static final ApiClient _instance = ApiClient._internal(
+    storageService: SecureStorageService(),
+    isSingleton: true,
+  );
+
+  factory ApiClient({SecureStorageService? storageService}) {
+    if (storageService == null) {
+      return _instance;
+    }
+    return ApiClient._internal(
+      storageService: storageService,
+      isSingleton: false,
+    );
+  }
 
   late final Dio dio;
   late final SecureStorageService storage;
+  final bool _isSingleton;
 
   final _sessionExpiredController = StreamController<void>.broadcast();
   Stream<void> get onSessionExpired => _sessionExpiredController.stream;
 
-  ApiClient._internal() {
-    storage = SecureStorageService();
+  ApiClient._internal({
+    required SecureStorageService storageService,
+    required bool isSingleton,
+  }) : _isSingleton = isSingleton {
+    storage = storageService;
     dio = Dio(
       BaseOptions(
         baseUrl: AppConfig.baseUrl,
         connectTimeout: AppConfig.connectTimeout,
+        sendTimeout: AppConfig.sendTimeout,
         receiveTimeout: AppConfig.receiveTimeout,
         headers: {
           'Content-Type': 'application/json',
@@ -51,21 +69,58 @@ class ApiClient {
             !error.requestOptions.path.contains('/api/auth/')) {
           if (error.requestOptions.extra['authRetry'] == true) {
             await storage.clearAuth();
-            _sessionExpiredController.add(null);
+            if (!_sessionExpiredController.isClosed) {
+              _sessionExpiredController.add(null);
+            }
             return handler.next(error);
+          }
+
+          // Prevent duplicate concurrent refresh calls when another queued
+          // request already refreshed and stored a new access token.
+          final failedAuthHeader = error.requestOptions.headers['Authorization']
+              ?.toString();
+          final currentAccessToken = await storage.getAccessToken();
+          if (currentAccessToken != null &&
+              currentAccessToken.isNotEmpty &&
+              failedAuthHeader != null &&
+              failedAuthHeader != 'Bearer $currentAccessToken') {
+            try {
+              final retryOptions = error.requestOptions.copyWith(
+                headers: {
+                  ...error.requestOptions.headers,
+                  'Authorization': 'Bearer $currentAccessToken',
+                },
+                extra: {...error.requestOptions.extra, 'authRetry': true},
+              );
+              return handler.resolve(await dio.fetch(retryOptions));
+            } on DioException catch (retryError) {
+              return handler.next(retryError);
+            } catch (_) {
+              return handler.next(error);
+            }
           }
 
           final refreshToken = await storage.getRefreshToken();
           if (refreshToken == null || refreshToken.isEmpty) {
             await storage.clearAuth();
-            _sessionExpiredController.add(null);
+            if (!_sessionExpiredController.isClosed) {
+              _sessionExpiredController.add(null);
+            }
             return handler.next(error);
           }
 
           try {
-            final refreshDio = Dio(BaseOptions(baseUrl: AppConfig.baseUrl));
+            final refreshDio = Dio(
+              BaseOptions(
+                baseUrl: AppConfig.baseUrl,
+                connectTimeout: AppConfig.connectTimeout,
+                receiveTimeout: AppConfig.receiveTimeout,
+                sendTimeout: AppConfig.sendTimeout,
+                headers: {'ngrok-skip-browser-warning': 'true'},
+              ),
+            );
             final refreshResponse = await refreshDio.post(
-              '/api/auth/refresh',
+              ApiEndpoints.refresh,
               data: {'refreshToken': refreshToken},
             );
             final data = refreshResponse.data;
@@ -94,22 +149,20 @@ class ApiClient {
               extra: {...error.requestOptions.extra, 'authRetry': true},
             );
             return handler.resolve(await dio.fetch(retryOptions));
+          } on DioException catch (refreshError) {
+            // A temporary outage must not erase the persisted session.
+            if (refreshError.response?.statusCode == 400 ||
+                refreshError.response?.statusCode == 401 ||
+                refreshError.response?.statusCode == 403) {
+              await storage.clearAuth();
+              if (!_sessionExpiredController.isClosed) {
+                _sessionExpiredController.add(null);
+              }
+            }
+            return handler.next(refreshError);
           } catch (_) {
-            await storage.clearAuth();
-            _sessionExpiredController.add(null);
+            return handler.next(error);
           }
-        } else if (error.response?.statusCode == 429) {
-          // Xử lý Rate Limiting khi tra cứu / quét tem quá 30 req / phút
-          final customError = DioException(
-            requestOptions: error.requestOptions,
-            response: error.response,
-            type: error.type,
-            error:
-                'Bạn đang thao tác quá nhanh trên hệ thống tem niêm phong. Vui lòng thử lại sau 1 phút.',
-            message:
-                'Bạn đang thao tác quá nhanh trên hệ thống tem niêm phong. Vui lòng thử lại sau 1 phút.',
-          );
-          return handler.next(customError);
         }
         return handler.next(error);
       },
@@ -117,6 +170,11 @@ class ApiClient {
   }
 
   void dispose() {
-    // Keep open for app lifecycle singleton
+    if (!_isSingleton) {
+      if (!_sessionExpiredController.isClosed) {
+        _sessionExpiredController.close();
+      }
+      dio.close(force: true);
+    }
   }
 }

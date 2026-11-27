@@ -3,72 +3,90 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/error_handler.dart';
 import '../models/checklist_item.dart';
 import '../models/inspection_order.dart';
 import '../models/tamper_seal.dart';
 import 'inspector_stats_provider.dart';
 
 class InspectionState {
+  static const Object _unset = Object();
+
   final List<InspectionOrder> orders;
   final String activeFilter; // ALL, SCHEDULED, INSPECTING, COMPLETED
+  final String orderTypeFilter; // ALL, AT_HOME, AT_CENTER, PRE_LISTING
   final String searchQuery;
   final bool isLoading;
   final String? errorMessage;
   final InspectionOrder? selectedOrder;
   final List<ChecklistItem> currentChecklist;
+  final bool isChecklistLoading;
+  final String? checklistError;
   final InspectionSealVerification? verifiedSeal;
   final bool isSubmitting;
 
   const InspectionState({
     this.orders = const [],
     this.activeFilter = 'ALL',
+    this.orderTypeFilter = 'ALL',
     this.searchQuery = '',
     this.isLoading = false,
     this.errorMessage,
     this.selectedOrder,
     this.currentChecklist = const [],
+    this.isChecklistLoading = false,
+    this.checklistError,
     this.verifiedSeal,
     this.isSubmitting = false,
   });
 
+  static bool isScheduledStatus(String status) {
+    return status == 'SCHEDULED' ||
+        status == 'CONFIRMED_PENDING_DISPATCH' ||
+        status == 'DISPATCHED' ||
+        status == 'SHIPPING_TO_CENTER' ||
+        status == 'RECEIVED_AT_CENTER' ||
+        status == 'AWAITING_INSPECTION' ||
+        status == 'WAITING_INSPECTION';
+  }
+
   List<InspectionOrder> get filteredOrders {
     var list = orders;
     if (activeFilter == 'SCHEDULED') {
-      list = list
-          .where(
-            (o) =>
-                o.status == 'SCHEDULED' ||
-                o.status == 'CONFIRMED_PENDING_DISPATCH' ||
-                o.status == 'DISPATCHED' ||
-                o.status == 'SHIPPING_TO_CENTER' ||
-                o.status == 'RECEIVED_AT_CENTER' ||
-                o.status == 'AWAITING_INSPECTION' ||
-                o.status == 'WAITING_INSPECTION',
-          )
-          .toList();
+      list = list.where((o) => isScheduledStatus(o.status)).toList();
     } else if (activeFilter == 'INSPECTING') {
       list = list.where((o) => o.status == 'INSPECTING').toList();
     } else if (activeFilter == 'COMPLETED') {
-      list = list
-          .where(
-            (o) =>
-                o.status == 'PASSED' ||
-                o.status == 'FAILED' ||
-                o.status == 'COMPLETED',
-          )
-          .toList();
+      list = list.where((o) => o.isCompleted).toList();
     }
 
-    if (searchQuery.isNotEmpty) {
-      final query = searchQuery.toLowerCase();
+    if (orderTypeFilter == 'AT_HOME') {
+      list = list.where((o) => o.isAtHome).toList();
+    } else if (orderTypeFilter == 'AT_CENTER') {
+      list = list.where((o) => o.isAtCenter).toList();
+    } else if (orderTypeFilter == 'PRE_LISTING') {
+      list = list.where((o) => o.isPreListing).toList();
+    }
+
+    if (searchQuery.trim().isNotEmpty) {
+      final query = searchQuery.trim().toLowerCase();
       list = list
           .where(
             (o) =>
                 o.postTitle.toLowerCase().contains(query) ||
                 o.sellerName.toLowerCase().contains(query) ||
+                o.buyerName.toLowerCase().contains(query) ||
+                (o.sellerPhone != null &&
+                    o.sellerPhone!.toLowerCase().contains(query)) ||
+                (o.buyerPhone != null &&
+                    o.buyerPhone!.toLowerCase().contains(query)) ||
                 o.id.toLowerCase().contains(query) ||
                 (o.sellerAddress != null &&
-                    o.sellerAddress!.toLowerCase().contains(query)),
+                    o.sellerAddress!.toLowerCase().contains(query)) ||
+                (o.tamperSealId != null &&
+                    o.tamperSealId!.toLowerCase().contains(query)) ||
+                (o.barcode != null &&
+                    o.barcode!.toLowerCase().contains(query)),
           )
           .toList();
     }
@@ -78,23 +96,37 @@ class InspectionState {
   InspectionState copyWith({
     List<InspectionOrder>? orders,
     String? activeFilter,
+    String? orderTypeFilter,
     String? searchQuery,
     bool? isLoading,
-    String? errorMessage,
-    InspectionOrder? selectedOrder,
+    Object? errorMessage = _unset,
+    Object? selectedOrder = _unset,
     List<ChecklistItem>? currentChecklist,
-    InspectionSealVerification? verifiedSeal,
+    bool? isChecklistLoading,
+    Object? checklistError = _unset,
+    Object? verifiedSeal = _unset,
     bool? isSubmitting,
   }) {
     return InspectionState(
       orders: orders ?? this.orders,
       activeFilter: activeFilter ?? this.activeFilter,
+      orderTypeFilter: orderTypeFilter ?? this.orderTypeFilter,
       searchQuery: searchQuery ?? this.searchQuery,
       isLoading: isLoading ?? this.isLoading,
-      errorMessage: errorMessage,
-      selectedOrder: selectedOrder ?? this.selectedOrder,
+      errorMessage: identical(errorMessage, _unset)
+          ? this.errorMessage
+          : errorMessage as String?,
+      selectedOrder: identical(selectedOrder, _unset)
+          ? this.selectedOrder
+          : selectedOrder as InspectionOrder?,
       currentChecklist: currentChecklist ?? this.currentChecklist,
-      verifiedSeal: verifiedSeal ?? this.verifiedSeal,
+      isChecklistLoading: isChecklistLoading ?? this.isChecklistLoading,
+      checklistError: identical(checklistError, _unset)
+          ? this.checklistError
+          : checklistError as String?,
+      verifiedSeal: identical(verifiedSeal, _unset)
+          ? this.verifiedSeal
+          : verifiedSeal as InspectionSealVerification?,
       isSubmitting: isSubmitting ?? this.isSubmitting,
     );
   }
@@ -115,26 +147,22 @@ class InspectionNotifier extends Notifier<InspectionState> {
     state = state.copyWith(activeFilter: filter);
   }
 
+  void setOrderTypeFilter(String filter) {
+    state = state.copyWith(orderTypeFilter: filter);
+  }
+
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
   }
 
   String _extractErrorMessage(Object error, String fallback) {
-    if (error is DioException) {
-      final data = error.response?.data;
-      if (data is Map<String, dynamic>) {
-        final msg = data['message'] ?? data['error'] ?? data['detail'];
-        if (msg != null && msg.toString().trim().isNotEmpty) {
-          return msg.toString().trim();
-        }
-      } else if (data is String && data.trim().isNotEmpty) {
-        return data.trim();
-      }
-      if (error.message != null && error.message!.trim().isNotEmpty) {
-        return '$fallback: ${error.message}';
-      }
+    if (error is AppException) {
+      return error.message;
     }
-    return '$fallback: $error';
+    if (error is DioException) {
+      return AppException.fromDio(error).message;
+    }
+    return AppException.messageFromError(error, fallback: fallback);
   }
 
   InspectionOrder? _parseOrderDto(dynamic rawResponseData) {
@@ -187,9 +215,14 @@ class InspectionNotifier extends Notifier<InspectionState> {
         }
       }
       final list = rawList
-          .map((e) => InspectionOrder.fromJson(e as Map<String, dynamic>))
+          .whereType<Map>()
+          .map((e) => InspectionOrder.fromJson(Map<String, dynamic>.from(e)))
           .toList();
-      state = state.copyWith(orders: list, isLoading: false);
+      state = state.copyWith(
+        orders: list,
+        isLoading: false,
+        errorMessage: null,
+      );
     } catch (e) {
       if (!ref.mounted) return;
       state = state.copyWith(
@@ -205,12 +238,21 @@ class InspectionNotifier extends Notifier<InspectionState> {
   Future<InspectionOrder?> fetchOrderDetail(String orderId) async {
     try {
       final response = await _api.dio.get(ApiEndpoints.orderDetails(orderId));
+      if (!ref.mounted) return null;
       final order = _parseOrderDto(response.data);
       if (order != null) {
-        _syncOrderInState(order, errorMessage: state.errorMessage);
+        _syncOrderInState(order, errorMessage: null);
         return order;
       }
-    } catch (_) {}
+    } catch (e) {
+      if (!ref.mounted) return null;
+      state = state.copyWith(
+        errorMessage: _extractErrorMessage(
+          e,
+          'Không thể tải chi tiết đơn kiểm định',
+        ),
+      );
+    }
     return null;
   }
 
@@ -220,8 +262,14 @@ class InspectionNotifier extends Notifier<InspectionState> {
   }
 
   Future<void> fetchChecklistForOrder(String orderId) async {
+    state = state.copyWith(
+      currentChecklist: const [],
+      isChecklistLoading: true,
+      checklistError: null,
+    );
     try {
       final response = await _api.dio.get(ApiEndpoints.orderChecklist(orderId));
+      if (!ref.mounted) return;
       final data = response.data;
       List<dynamic>? itemsList;
       if (data is Map<String, dynamic>) {
@@ -237,28 +285,49 @@ class InspectionNotifier extends Notifier<InspectionState> {
 
       if (itemsList != null) {
         final items = itemsList
-            .map((e) => ChecklistItem.fromJson(e as Map<String, dynamic>))
+            .whereType<Map>()
+            .map((e) => ChecklistItem.fromJson(Map<String, dynamic>.from(e)))
             .toList();
-        state = state.copyWith(currentChecklist: items);
+        state = state.copyWith(
+          currentChecklist: items,
+          isChecklistLoading: false,
+          checklistError: null,
+        );
         return;
       }
-    } catch (_) {}
 
-    state = state.copyWith(currentChecklist: const []);
+      state = state.copyWith(
+        currentChecklist: const [],
+        isChecklistLoading: false,
+        checklistError: 'Dữ liệu checklist từ máy chủ không hợp lệ.',
+      );
+    } catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        currentChecklist: const [],
+        isChecklistLoading: false,
+        checklistError: _extractErrorMessage(
+          e,
+          'Không thể tải danh mục tiêu chuẩn kiểm định',
+        ),
+      );
+    }
   }
 
   void updateChecklistItem(
     String itemId,
-    bool passed,
+    bool? passed,
     String note,
-    String? photoProofUrl,
-  ) {
+    String? photoProofUrl, {
+    bool clearPhotoProofUrl = false,
+  }) {
     final updated = state.currentChecklist.map((item) {
       if (item.id == itemId) {
         return item.copyWith(
           passed: passed,
           inspectorNote: note,
           photoProofUrl: photoProofUrl,
+          clearPhotoProofUrl: clearPhotoProofUrl,
         );
       }
       return item;
@@ -271,15 +340,18 @@ class InspectionNotifier extends Notifier<InspectionState> {
     state = state.copyWith(isSubmitting: true, errorMessage: null);
     try {
       final response = await _api.dio.post(ApiEndpoints.confirmTask(orderId));
+      if (!ref.mounted) return null;
       final parsed = _parseOrderDto(response.data);
       if (parsed != null) {
         _syncOrderInState(parsed, isSubmitting: false, errorMessage: null);
         return parsed;
       }
       final latest = await fetchOrderDetail(orderId);
+      if (!ref.mounted) return latest;
       state = state.copyWith(isSubmitting: false);
       return latest;
     } catch (e) {
+      if (!ref.mounted) return null;
       final errMsg = _extractErrorMessage(
         e,
         'Không thể xác nhận tiếp nhận đơn kiểm định',
@@ -307,6 +379,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
         ApiEndpoints.startInspection(orderId),
         data: requestData,
       );
+      if (!ref.mounted) return null;
 
       final parsed = _parseOrderDto(response.data);
       if (parsed != null) {
@@ -314,6 +387,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
         return parsed;
       }
       final latest = await fetchOrderDetail(orderId);
+      if (!ref.mounted) return latest;
       state = state.copyWith(
         isSubmitting: false,
         errorMessage: latest?.status == 'INSPECTING'
@@ -322,11 +396,13 @@ class InspectionNotifier extends Notifier<InspectionState> {
       );
       return latest?.status == 'INSPECTING' ? latest : null;
     } catch (e) {
+      if (!ref.mounted) return null;
       final errMsg = _extractErrorMessage(
         e,
         'Không thể bắt đầu phiên kiểm định',
       );
       await fetchOrderDetail(orderId);
+      if (!ref.mounted) return null;
       state = state.copyWith(isSubmitting: false, errorMessage: errMsg);
       return null;
     }
@@ -369,6 +445,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
         data: formData,
         options: Options(contentType: 'multipart/form-data'),
       );
+      if (!ref.mounted) return null;
 
       final url = _extractUploadedUrl(response.data);
       if (url != null) {
@@ -379,6 +456,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
       );
       return null;
     } catch (e) {
+      if (!ref.mounted) return null;
       state = state.copyWith(
         errorMessage: _extractErrorMessage(
           e,
@@ -521,12 +599,14 @@ class InspectionNotifier extends Notifier<InspectionState> {
         ApiEndpoints.submitResult(orderId),
         data: payload,
       );
+      if (!ref.mounted) return false;
 
       final parsed = _parseOrderDto(response.data);
       if (parsed != null) {
         _syncOrderInState(parsed, isSubmitting: false, errorMessage: null);
       } else {
         final latest = await fetchOrderDetail(orderId);
+        if (!ref.mounted) return false;
         if (latest == null ||
             (latest.status != status && !latest.isCompleted)) {
           state = state.copyWith(
@@ -544,11 +624,13 @@ class InspectionNotifier extends Notifier<InspectionState> {
 
       return true;
     } catch (e) {
+      if (!ref.mounted) return false;
       final errMsg = _extractErrorMessage(
         e,
         'Không thể nộp biên bản kiểm định',
       );
       final latest = await fetchOrderDetail(orderId);
+      if (!ref.mounted) return false;
       if (latest != null && (latest.status == status || latest.isCompleted)) {
         state = state.copyWith(isSubmitting: false, errorMessage: null);
         try {
@@ -563,20 +645,32 @@ class InspectionNotifier extends Notifier<InspectionState> {
   }
 
   Future<InspectionSealVerification?> verifySeal(String tamperSealId) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    state = state.copyWith(
+      isLoading: true,
+      errorMessage: null,
+      verifiedSeal: null,
+    );
     try {
       final res = await _api.dio.get(
         ApiEndpoints.sealVerification(tamperSealId),
       );
+      if (!ref.mounted) return null;
       if (res.data != null) {
-        final data = res.data['data'] ?? res.data;
-        final cert = InspectionSealVerification.fromJson(
-          data as Map<String, dynamic>,
-        );
-        state = state.copyWith(verifiedSeal: cert, isLoading: false);
-        return cert;
+        final data = res.data is Map ? (res.data['data'] ?? res.data) : null;
+        if (data is Map) {
+          final cert = InspectionSealVerification.fromJson(
+            Map<String, dynamic>.from(data),
+          );
+          state = state.copyWith(
+            verifiedSeal: cert,
+            isLoading: false,
+            errorMessage: null,
+          );
+          return cert;
+        }
       }
     } catch (e) {
+      if (!ref.mounted) return null;
       state = state.copyWith(
         verifiedSeal: null,
         isLoading: false,
@@ -588,7 +682,11 @@ class InspectionNotifier extends Notifier<InspectionState> {
       return null;
     }
 
-    state = state.copyWith(verifiedSeal: null, isLoading: false);
+    state = state.copyWith(
+      verifiedSeal: null,
+      isLoading: false,
+      errorMessage: 'Không tìm thấy thông tin tem niêm phong.',
+    );
     return null;
   }
 
@@ -604,13 +702,20 @@ class InspectionNotifier extends Notifier<InspectionState> {
 
     try {
       final res = await _api.dio.post(ApiEndpoints.generateSeal(orderId));
+      if (!ref.mounted) return null;
       if (res.data != null) {
-        final data = res.data['data'] ?? res.data['message'] ?? res.data;
+        final data = res.data is Map
+            ? (res.data['data'] ?? res.data['message'] ?? res.data)
+            : res.data;
         if (data is String && data.isNotEmpty) {
           return data;
         }
       }
+      state = state.copyWith(
+        errorMessage: 'Máy chủ không trả về mã tem niêm phong hợp lệ.',
+      );
     } catch (e) {
+      if (!ref.mounted) return null;
       state = state.copyWith(
         errorMessage: _extractErrorMessage(
           e,
@@ -656,17 +761,25 @@ class InspectionNotifier extends Notifier<InspectionState> {
       }
     }
 
+    final cleanLocation =
+        (locationText != null && locationText.trim().isNotEmpty)
+        ? locationText.trim()
+        : null;
+    final cleanNote = (note != null && note.trim().isNotEmpty)
+        ? note.trim()
+        : null;
+
     try {
-      final payload = {
+      final payload = <String, dynamic>{
         'tamperSealId': tamperSealId,
         'scanStage': scanStage,
         'sealCondition': sealCondition,
         'locationText':
-            locationText ??
+            cleanLocation ??
             (currentLat != null
                 ? 'Tọa độ GPS ($currentLat, $currentLng)'
                 : 'Vị trí hiện tại KTV'),
-        'note': note ?? 'Ghi nhận quét tem niêm phong',
+        'note': ?cleanNote,
         if (currentLat != null) ...{
           'latitude': currentLat,
           'longitude': currentLng,
@@ -675,6 +788,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
 
       await _api.dio.post(ApiEndpoints.recordSealScan, data: payload);
     } catch (e) {
+      if (!ref.mounted) return false;
       state = state.copyWith(
         errorMessage: _extractErrorMessage(
           e,

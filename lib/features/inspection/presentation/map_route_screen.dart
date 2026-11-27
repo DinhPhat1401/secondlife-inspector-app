@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/inspection_order.dart';
@@ -29,12 +30,34 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastLocation());
   }
 
+  void _safeMoveMap(LatLng target, double zoom) {
+    try {
+      _mapController.move(target, zoom);
+    } catch (_) {
+      // Map may not be laid out yet when inside an inactive IndexedStack tab.
+    }
+  }
+
+  Future<void> _openGoogleMaps(InspectionOrder order) async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=${order.latitude},${order.longitude}',
+    );
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể mở ứng dụng bản đồ.')),
+      );
+    }
+  }
+
   Future<void> _restoreLastLocation() async {
     final saved = await SecureStorageService().getLastLocation();
     if (!mounted || saved == null) return;
     final location = LatLng(saved['latitude']!, saved['longitude']!);
     setState(() => _inspectorLocation = location);
-    _mapController.move(location, 14.0);
+    _safeMoveMap(location, 14.0);
   }
 
   Future<void> _locateInspector() async {
@@ -65,7 +88,7 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
       );
       if (!mounted) return;
       setState(() => _inspectorLocation = location);
-      _mapController.move(location, 14.0);
+      _safeMoveMap(location, 14.0);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -81,6 +104,15 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(inspectionProvider);
     final orders = state.orders;
+    final activeHomeOrders = orders.where((o) {
+      final st = o.status.toUpperCase();
+      return o.isAtHome &&
+          !o.isCompleted &&
+          st != 'CANCELLED' &&
+          st != 'PAYMENT_EXPIRED' &&
+          o.latitude != 0.0 &&
+          o.longitude != 0.0;
+    }).toList();
     final currencyFormatter = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
 
     return Scaffold(
@@ -142,7 +174,7 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                       child: const Icon(Icons.two_wheeler_rounded, color: Colors.white, size: 26),
                     ),
                   ),
-                  ...orders.where((o) => o.latitude != 0.0 && o.longitude != 0.0).map((order) {
+                  ...activeHomeOrders.map((order) {
                     final isSelected = _selectedOrderOnMap?.id == order.id;
                     return Marker(
                       point: LatLng(order.latitude, order.longitude),
@@ -201,7 +233,7 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Hiện có ${orders.where((o) => o.status == "SCHEDULED" || o.status == "INSPECTING").length} địa điểm cần di chuyển hôm nay',
+                      'Hiện có ${activeHomeOrders.length} điểm kiểm định tại nhà đang hoạt động',
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.slate800),
                     ),
                   ),
@@ -280,9 +312,13 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.mapBlue, fontSize: 12),
                           ),
                           const Spacer(),
-                          Text(
-                            'Phụ cấp: +${currencyFormatter.format(_selectedOrderOnMap!.travelFee)}',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.passGreen, fontSize: 13),
+                          Expanded(
+                            child: Text(
+                              'Phí di chuyển: ${currencyFormatter.format(_selectedOrderOnMap!.travelFee)}',
+                              textAlign: TextAlign.end,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.passGreen, fontSize: 13),
+                            ),
                           ),
                         ],
                       ),
@@ -290,17 +326,13 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton(
-                              onPressed: () {
-                                _mapController.move(
-                                  LatLng(_selectedOrderOnMap!.latitude, _selectedOrderOnMap!.longitude),
-                                  15.0,
-                                );
-                              },
+                            child: OutlinedButton.icon(
+                              onPressed: () => _openGoogleMaps(_selectedOrderOnMap!),
+                              icon: const Icon(Icons.directions, size: 16),
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(vertical: 10),
                               ),
-                              child: const Text('Định Vị'),
+                              label: const Text('Chỉ Đường'),
                             ),
                           ),
                           const SizedBox(width: 8),

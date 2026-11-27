@@ -44,8 +44,10 @@
 
   ChecklistItem copyWith({
     bool? passed,
+    bool clearPassed = false,
     String? inspectorNote,
     String? photoProofUrl,
+    bool clearPhotoProofUrl = false,
   }) {
     return ChecklistItem(
       id: id,
@@ -53,9 +55,11 @@
       criteriaDescription: criteriaDescription,
       mandatory: mandatory,
       orderIndex: orderIndex,
-      passed: passed ?? this.passed,
+      passed: clearPassed ? null : (passed ?? this.passed),
       inspectorNote: inspectorNote ?? this.inspectorNote,
-      photoProofUrl: photoProofUrl ?? this.photoProofUrl,
+      photoProofUrl: clearPhotoProofUrl
+          ? null
+          : (photoProofUrl ?? this.photoProofUrl),
     );
   }
 }

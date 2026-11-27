@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../../core/network/realtime_inbox.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -19,11 +21,17 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
   bool _isLoading = true;
   String? _errorMessage;
 
+  late final StreamSubscription<void> _updates;
+
   @override
   void initState() {
     super.initState();
+    _updates = inboxChanges.stream.listen((_) => _fetchNotifications());
     _fetchNotifications();
   }
+
+  @override
+  void dispose() { _updates.cancel(); super.dispose(); }
 
   Future<void> _fetchNotifications() async {
     setState(() {
@@ -64,7 +72,7 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
 
   Future<void> _markAllAsRead() async {
     try {
-      await _api.dio.put(ApiEndpoints.markAllNotificationsRead);
+      await _api.dio.patch(ApiEndpoints.markAllNotificationsRead);
       setState(() {
         for (final n in _notifications) {
           n['isRead'] = true;
@@ -83,7 +91,7 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
     final id = (item['id'] ?? '').toString();
     if (id.isEmpty) return;
     try {
-      await _api.dio.put(ApiEndpoints.markNotificationRead(id));
+      await _api.dio.patch(ApiEndpoints.markNotificationRead(id));
       if (mounted) {
         setState(() {
           item['isRead'] = true;
@@ -91,6 +99,57 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
         });
       }
     } catch (_) {}
+  }
+
+  String? _resolveNotificationRoute(Map<String, dynamic> item) {
+    final rawUrl =
+        (item['actionUrl'] ?? item['targetUrl'] ?? item['deepLink'])
+            ?.toString()
+            .trim();
+    final orderId = (item['orderId'] ?? item['referenceId'])?.toString().trim();
+
+    if (rawUrl != null && rawUrl.isNotEmpty) {
+      final parsed = Uri.tryParse(rawUrl);
+      var path = (parsed?.path ?? rawUrl).trim();
+      if (path.length > 1 && path.endsWith('/')) {
+        path = path.substring(0, path.length - 1);
+      }
+
+      final inspectorOrderMatch = RegExp(
+        r'^/(?:inspector/)?(?:orders|inspections)/([^/]+)$',
+      ).firstMatch(path);
+      if (inspectorOrderMatch != null) {
+        final id = Uri.encodeComponent(inspectorOrderMatch.group(1)!);
+        return '/inspector/orders/$id';
+      }
+
+      final resultMatch = RegExp(
+        r'^/inspections/([^/]+)/result$',
+      ).firstMatch(path);
+      if (resultMatch != null) {
+        final id = Uri.encodeComponent(resultMatch.group(1)!);
+        return '/inspections/$id/result';
+      }
+
+      if (path == '/chats' ||
+          path == '/dashboard' ||
+          path == '/seal-scanner') {
+        return path;
+      }
+    }
+
+    if (orderId != null && orderId.isNotEmpty && _resolveType(item) == 'order') {
+      return '/inspector/orders/${Uri.encodeComponent(orderId)}';
+    }
+    return null;
+  }
+
+  void _handleNotificationTap(Map<String, dynamic> item) {
+    _markOneAsRead(item);
+    final route = _resolveNotificationRoute(item);
+    if (route != null && route.isNotEmpty) {
+      context.push(route);
+    }
   }
 
   String _resolveType(Map<String, dynamic> item) {
@@ -233,7 +292,7 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                 }
 
                                 return InkWell(
-                                  onTap: () => _markOneAsRead(item),
+                                  onTap: () => _handleNotificationTap(item),
                                   borderRadius: BorderRadius.circular(12),
                                   child: Container(
                                     padding: const EdgeInsets.all(14),
@@ -289,16 +348,18 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                                   height: 1.4,
                                                 ),
                                               ),
-                                              if (orderId != null && orderId.isNotEmpty) ...[
-                                                const SizedBox(height: 10),
-                                                SizedBox(
-                                                  height: 32,
-                                                  child: OutlinedButton.icon(
-                                                    onPressed: () {
-                                                      _markOneAsRead(item);
-                                                      context.push('/order-detail', extra: orderId);
-                                                    },
-                                                    icon: const Icon(Icons.arrow_forward_rounded, size: 14),
+                                                if (orderId != null && orderId.isNotEmpty) ...[
+                                                  const SizedBox(height: 10),
+                                                  SizedBox(
+                                                    height: 32,
+                                                    child: OutlinedButton.icon(
+                                                      onPressed: () {
+                                                        _markOneAsRead(item);
+                                                        context.push(
+                                                          '/inspector/orders/${Uri.encodeComponent(orderId)}',
+                                                        );
+                                                      },
+                                                      icon: const Icon(Icons.arrow_forward_rounded, size: 14),
                                                     label: const Text('Xem chi tiết đơn', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                                     style: OutlinedButton.styleFrom(
                                                       foregroundColor: AppColors.primary,

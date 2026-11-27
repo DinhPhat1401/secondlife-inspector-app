@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../../core/network/realtime_inbox.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
@@ -17,11 +19,17 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
   bool _isLoading = true;
   String? _errorMessage;
 
+  late final StreamSubscription<void> _updates;
+
   @override
   void initState() {
     super.initState();
+    _updates = chatChanges.stream.listen((_) => _fetchConversations());
     _fetchConversations();
   }
+
+  @override
+  void dispose() { _updates.cancel(); super.dispose(); }
 
   Future<void> _fetchConversations() async {
     setState(() {
@@ -255,14 +263,18 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
   bool _isLoading = true;
   bool _isSending = false;
 
+  late final StreamSubscription<void> _updates;
+
   @override
   void initState() {
     super.initState();
+    _updates = chatChanges.stream.listen((_) => _loadMessages());
     _loadMessages();
   }
 
   @override
   void dispose() {
+    _updates.cancel();
     _msgController.dispose();
     super.dispose();
   }
@@ -301,7 +313,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
     try {
       await widget.api.dio.post(
         ApiEndpoints.chatMessages(widget.roomId),
-        data: {'content': text, 'type': 'TEXT'},
+        data: {'messageContent': text},
       );
       _msgController.clear();
       await _loadMessages();
@@ -347,7 +359,12 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                             itemCount: _messages.length,
                             itemBuilder: (ctx, i) {
                               final m = _messages[i];
-                              final content = (m['content'] ?? m['message'] ?? '').toString();
+                              final content =
+                                  (m['messageContent'] ??
+                                          m['content'] ??
+                                          m['message'] ??
+                                          '')
+                                      .toString();
                               final sender = (m['senderName'] ?? '').toString();
                               return Container(
                                 margin: const EdgeInsets.only(bottom: 10),

@@ -3,8 +3,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/error_handler.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/auth/role_codes.dart';
+import '../../inspection/providers/inspection_provider.dart';
+import '../../inspection/providers/inspector_stats_provider.dart';
 
 class AuthState {
   final bool isAuthenticated;
@@ -107,8 +110,15 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthState(isLoading: true);
   }
 
+  void _clearSessionScopedProviders() {
+    if (!ref.mounted) return;
+    ref.invalidate(inspectionProvider);
+    ref.invalidate(inspectorStatsProvider);
+  }
+
   void _handleSessionExpired() {
     state = const AuthState(isAuthenticated: false, isLoading: false);
+    _clearSessionScopedProviders();
   }
 
   Future<void> checkAuth() async {
@@ -131,7 +141,7 @@ class AuthNotifier extends Notifier<AuthState> {
       final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
       if (data is Map<String, dynamic>) {
         final roles = normalizeRoleCodes(data['roles']);
-        if (!roles.contains('INSPECTOR')) {
+        if (!canAccessInspectorApp(roles)) {
           await _storage.clearAuth();
           state = const AuthState(
             isAuthenticated: false,
@@ -163,14 +173,15 @@ class AuthNotifier extends Notifier<AuthState> {
         return;
       }
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) {
+      if (e.response?.statusCode == 401 ||
+          await _storage.getAccessToken() == null) {
         await _storage.clearAuth();
         state = const AuthState(isAuthenticated: false, isLoading: false);
         return;
       }
       // Only trust a cached session after a previous API response stored the
       // actual backend roles. Older builds wrote a hard-coded role field.
-      if (user != null && hasInspectorRole(user['roles'])) {
+      if (user != null && canAccessInspectorApp(user['roles'])) {
         state = state.copyWith(
           isAuthenticated: true,
           isLoading: false,
@@ -189,7 +200,7 @@ class AuthNotifier extends Notifier<AuthState> {
         return;
       }
     } catch (_) {
-      if (user != null && hasInspectorRole(user['roles'])) {
+      if (user != null && canAccessInspectorApp(user['roles'])) {
         state = state.copyWith(
           isAuthenticated: true,
           isLoading: false,
@@ -214,7 +225,7 @@ class AuthNotifier extends Notifier<AuthState> {
       final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
       if (data is Map<String, dynamic>) {
         final roles = normalizeRoleCodes(data['roles']);
-        if (!roles.contains('INSPECTOR')) {
+        if (!canAccessInspectorApp(roles)) {
           await _storage.clearAuth();
           state = const AuthState(
             isAuthenticated: false,
@@ -250,7 +261,7 @@ class AuthNotifier extends Notifier<AuthState> {
         return false;
       }
     } catch (_) {}
-    return state.hasInspectorRole;
+    return canAccessInspectorApp(state.roles);
   }
 
   Future<bool> login(String email, String password) async {
@@ -292,7 +303,7 @@ class AuthNotifier extends Notifier<AuthState> {
             ? data['roles'] ?? userMap['roles']
             : userMap['roles'],
       );
-      if (!actualRoles.contains('INSPECTOR')) {
+      if (!canAccessInspectorApp(actualRoles)) {
         await _storage.clearAuth();
         state = state.copyWith(
           isAuthenticated: false,
@@ -325,13 +336,82 @@ class AuthNotifier extends Notifier<AuthState> {
       );
 
       return await fetchProfile();
+    } on DioException catch (e) {
+      final err = AppException.fromDio(e);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: err.statusCode == 401
+            ? (e.response?.data is Map &&
+                    (e.response?.data['message']?.toString().trim().isNotEmpty ??
+                        false)
+                ? err.message
+                : 'Email hoặc mật khẩu không chính xác.')
+            : err.message,
+      );
+      return false;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        errorMessage:
-            'Email hoặc mật khẩu không chính xác hoặc lỗi kết nối máy chủ.',
+        errorMessage: AppException.messageFromError(
+          e,
+          fallback:
+              'Email hoặc mật khẩu không chính xác hoặc lỗi kết nối máy chủ.',
+        ),
       );
       return false;
+    }
+  }
+
+  Future<void> updateProfile({
+    required String fullName,
+    String? phone,
+  }) async {
+    try {
+      final response = await _apiClient.dio.patch(
+        ApiEndpoints.me,
+        data: {
+          'fullName': fullName.trim(),
+          if (phone != null) 'phone': phone.trim(),
+        },
+      );
+      final raw = response.data;
+      final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
+      if (data is Map<String, dynamic>) {
+        final nextName =
+            (data['fullName'] ?? data['name'] ?? fullName).toString().trim();
+        final nextPhone = (data['phone'] ?? phone)?.toString().trim();
+        state = state.copyWith(
+          inspectorName: nextName.isNotEmpty ? nextName : state.inspectorName,
+          phone: nextPhone ?? state.phone,
+          errorMessage: null,
+        );
+        final cached = await _storage.getUser();
+        await _storage.saveUser({
+          if (cached != null) ...cached,
+          ...data,
+        });
+      }
+    } on DioException catch (e) {
+      throw AppException.fromDio(e);
+    }
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    try {
+      await _apiClient.dio.post(
+        ApiEndpoints.changePassword,
+        data: {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+          'confirmPassword': confirmPassword,
+        },
+      );
+    } on DioException catch (e) {
+      throw AppException.fromDio(e);
     }
   }
 
@@ -340,13 +420,14 @@ class AuthNotifier extends Notifier<AuthState> {
       final refreshToken = await _storage.getRefreshToken();
       if (refreshToken != null) {
         await _apiClient.dio.post(
-          '/api/auth/logout',
+          ApiEndpoints.logout,
           data: {'refreshToken': refreshToken},
         );
       }
     } catch (_) {}
     await _storage.clearAuth();
     state = const AuthState(isAuthenticated: false, isLoading: false);
+    _clearSessionScopedProviders();
   }
 }
 

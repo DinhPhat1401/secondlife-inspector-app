@@ -55,12 +55,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/splash',
     refreshListenable: notifier,
     redirect: notifier.redirect,
+    errorBuilder: (context, state) => _RouteErrorScreen(uri: state.uri),
     routes: [
       GoRoute(
         path: '/splash',
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/',
+        redirect: (_, _) => '/dashboard',
+      ),
       GoRoute(
         path: '/dashboard',
         builder: (context, state) => const InspectorShellScreen(),
@@ -73,8 +78,30 @@ final routerProvider = Provider<GoRouter>((ref) {
           } else if (state.extra is String) {
             return OrderDetailScreen(orderId: state.extra as String);
           }
+          final queryOrderId = state.uri.queryParameters['orderId'];
+          if (queryOrderId != null && queryOrderId.isNotEmpty) {
+            return OrderDetailScreen(orderId: queryOrderId);
+          }
           return const OrderDetailScreen();
         },
+      ),
+      GoRoute(
+        path: '/inspector/orders/:orderId',
+        builder: (context, state) => OrderDetailScreen(
+          orderId: state.pathParameters['orderId'],
+        ),
+      ),
+      GoRoute(
+        path: '/inspector/inspections/:orderId',
+        builder: (context, state) => OrderDetailScreen(
+          orderId: state.pathParameters['orderId'],
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:orderId',
+        builder: (context, state) => OrderDetailScreen(
+          orderId: state.pathParameters['orderId'],
+        ),
       ),
       GoRoute(
         path: '/checklist-execution',
@@ -102,8 +129,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/seal-verification',
-        builder: (context, state) =>
-            SealVerificationScreen(tamperSealId: state.extra as String?),
+        builder: (context, state) {
+          final extraId = state.extra is String ? state.extra as String : null;
+          final queryId = state.uri.queryParameters['sealId'];
+          final resolvedSealId =
+              (extraId != null && extraId.trim().isNotEmpty)
+                  ? extraId.trim()
+                  : (queryId != null && queryId.trim().isNotEmpty
+                      ? queryId.trim()
+                      : null);
+          return SealVerificationScreen(tamperSealId: resolvedSealId);
+        },
       ),
       GoRoute(
         path: '/notifications',
@@ -129,6 +165,46 @@ class _MissingInspectionRouteScreen extends StatelessWidget {
         child: Text(
           'Thiếu mã đơn kiểm định. Hãy mở checklist từ một đơn được phân công.',
           textAlign: TextAlign.center,
+        ),
+      ),
+    ),
+  );
+}
+
+class _RouteErrorScreen extends StatelessWidget {
+  const _RouteErrorScreen({required this.uri});
+
+  final Uri uri;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Không tìm thấy trang')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.explore_off_outlined, size: 52),
+            const SizedBox(height: 12),
+            const Text(
+              'Đường dẫn không tồn tại hoặc không thuộc quyền truy cập của kỹ thuật viên.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              uri.toString(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => context.go('/dashboard'),
+              icon: const Icon(Icons.home_outlined),
+              label: const Text('Về màn hình chính'),
+            ),
+          ],
         ),
       ),
     ),

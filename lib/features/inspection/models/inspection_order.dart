@@ -204,13 +204,8 @@ class InspectionOrder {
       }
     }
 
-    final buyerDelivery = json['buyerDeliveryAddress'];
-    double parsedLat = _parseDouble(json['latitude'], 0.0);
-    double parsedLng = _parseDouble(json['longitude'], 0.0);
-    if (parsedLat == 0.0 && parsedLng == 0.0 && buyerDelivery is Map) {
-      parsedLat = _parseDouble(buyerDelivery['latitude'], 0.0);
-      parsedLng = _parseDouble(buyerDelivery['longitude'], 0.0);
-    }
+    final double parsedLat = _parseDouble(json['latitude'], 0.0);
+    final double parsedLng = _parseDouble(json['longitude'], 0.0);
 
     return InspectionOrder(
       id: json['id']?.toString() ?? '',
@@ -294,7 +289,6 @@ class InspectionOrder {
       'DISPATCHED',
       'SCHEDULED',
       'SHIPPING_TO_CENTER',
-      'INSPECTING',
       'RECEIVED_AT_CENTER',
       'AWAITING_INSPECTION',
       'WAITING_INSPECTION',
@@ -307,15 +301,26 @@ class InspectionOrder {
   }
 
   bool get canStartInspection {
-    const startableStatuses = {
+    if (status == 'CONFIRMED_PENDING_DISPATCH') return false;
+    const validAssignedStatuses = {
       'SCHEDULED',
-      'CONFIRMED_PENDING_DISPATCH',
-      'DISPATCHED',
       'RECEIVED_AT_CENTER',
       'AWAITING_INSPECTION',
       'WAITING_INSPECTION',
     };
-    return startableStatuses.contains(status);
+    if (isAtHome) {
+      if (appointmentStatus?.toUpperCase() != 'CONFIRMED') {
+        return false;
+      }
+      if (status == 'DISPATCHED') {
+        return inspectorConfirmed;
+      }
+      return validAssignedStatuses.contains(status);
+    }
+    if (status == 'DISPATCHED') {
+      return inspectorConfirmed;
+    }
+    return validAssignedStatuses.contains(status);
   }
 
   String get appointmentShiftLabel {
@@ -337,8 +342,18 @@ class InspectionOrder {
         return 'Chờ người mua xác nhận';
       case 'WAITING_FEE_PAYMENT':
         return 'Chờ ký quỹ phí';
+      case 'PENDING_PAYMENT':
+        return 'Chờ thanh toán';
+      case 'WAITING_FINAL_PAYMENT':
+        return 'Chờ thanh toán phần còn lại';
+      case 'PAYMENT_EXPIRED':
+        return 'Hết hạn thanh toán';
       case 'PRE_LISTING_INSPECTION_PENDING':
         return 'Chờ kiểm định trước đăng';
+      case 'PRE_LISTING_INSPECTION_PASSED':
+        return 'Đạt kiểm định trước đăng';
+      case 'PRE_LISTING_INSPECTION_FAILED':
+        return 'Không đạt kiểm định trước đăng';
       case 'CONFIRMED_PENDING_DISPATCH':
         return 'Chờ điều phối';
       case 'DISPATCHED':
@@ -360,10 +375,24 @@ class InspectionOrder {
         return 'Không đạt (FAILED)';
       case 'DELIVERING_TO_BUYER':
         return 'Đang giao người mua';
+      case 'DELIVERED_TO_BUYER':
+        return 'Đã giao người mua';
+      case 'APPEALED':
+        return 'Đang khiếu nại';
+      case 'DISPUTED':
+        return 'Đang tranh chấp';
+      case 'RETURNING_TO_SELLER':
+        return 'Đang hoàn trả người bán';
+      case 'RETURNED_TO_SELLER':
+        return 'Đã hoàn trả người bán';
+      case 'REFUNDED':
+        return 'Đã hoàn tiền';
       case 'COMPLETED':
         return 'Hoàn tất';
       case 'CANCELLED':
         return 'Đã hủy';
+      case 'EXPIRED':
+        return 'Đã hết hạn';
       default:
         return status;
     }

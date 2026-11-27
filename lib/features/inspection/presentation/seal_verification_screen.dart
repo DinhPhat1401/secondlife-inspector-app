@@ -37,6 +37,7 @@ class _SealVerificationScreenState
     final noteController = TextEditingController();
     double? detectedLat;
     double? detectedLng;
+    bool modalActive = true;
 
     // Tự động lấy tọa độ GPS
     Geolocator.getCurrentPosition(
@@ -46,10 +47,13 @@ class _SealVerificationScreenState
           ),
         )
         .then((pos) {
+          if (!modalActive) return;
           detectedLat = pos.latitude;
           detectedLng = pos.longitude;
-          locationController.text =
-              'Tọa độ GPS: ${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
+          if (locationController.text.trim().isEmpty) {
+            locationController.text =
+                'Tọa độ GPS: ${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
+          }
         })
         .catchError((_) {});
 
@@ -60,7 +64,7 @@ class _SealVerificationScreenState
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+        builder: (ctx, setModalState) => SingleChildScrollView(
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
             left: 20,
@@ -75,12 +79,14 @@ class _SealVerificationScreenState
                 children: [
                   Icon(Icons.add_task, color: AppColors.primary),
                   SizedBox(width: 8),
-                  Text(
-                    'Ghi Nhận Lần Quét Tem Mới',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.slate900,
+                  Expanded(
+                    child: Text(
+                      'Ghi Nhận Lần Quét Tem Mới',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.slate900,
+                      ),
                     ),
                   ),
                 ],
@@ -171,25 +177,63 @@ class _SealVerificationScreenState
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: () async {
-                  Navigator.pop(ctx);
+                  if (selectedCondition == 'TAMPERED') {
+                    final confirmed = await showDialog<bool>(
+                      context: ctx,
+                      builder: (dCtx) => AlertDialog(
+                        title: const Text('Xác nhận cảnh báo rách tem?'),
+                        content: const Text(
+                          'Ghi nhận trạng thái TAMPERED sẽ gửi cảnh báo trực tiếp tới người mua và lưu vào lịch sử niêm phong không thể hoàn tác.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dCtx, false),
+                            child: const Text('HỦY'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.failRed,
+                            ),
+                            onPressed: () => Navigator.pop(dCtx, true),
+                            child: const Text('XÁC NHẬN'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                  }
+                  final trimmedLocation = locationController.text.trim();
+                  final trimmedNote = noteController.text.trim();
+                  if (ctx.mounted) Navigator.pop(ctx);
                   final ok = await ref
                       .read(inspectionProvider.notifier)
                       .recordSealScan(
                         tamperSealId: _sealId,
                         scanStage: selectedStage,
                         sealCondition: selectedCondition,
-                        locationText: locationController.text,
+                        locationText:
+                            trimmedLocation.isEmpty ? null : trimmedLocation,
                         latitude: detectedLat,
                         longitude: detectedLng,
-                        note: noteController.text,
+                        note: trimmedNote.isEmpty ? null : trimmedNote,
                       );
-                  if (ok && mounted) {
+                  if (!mounted) return;
+                  if (ok) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
                           'Đã ghi nhận mốc quét tem kèm tọa độ GPS thành công!',
                         ),
                         backgroundColor: AppColors.passGreen,
+                      ),
+                    );
+                  } else {
+                    final err = ref.read(inspectionProvider).errorMessage ??
+                        'Không thể ghi nhận mốc quét tem lúc này.';
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(err),
+                        backgroundColor: AppColors.failRed,
                       ),
                     );
                   }
@@ -200,7 +244,11 @@ class _SealVerificationScreenState
           ),
         ),
       ),
-    );
+    ).whenComplete(() {
+      modalActive = false;
+      locationController.dispose();
+      noteController.dispose();
+    });
   }
 
   @override
@@ -210,11 +258,53 @@ class _SealVerificationScreenState
     final dateFormatter = DateFormat('HH:mm - dd/MM/yyyy');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chứng Thư Tem Niêm Phong')),
+      appBar: AppBar(
+        title: const Text('Chứng Thư Tem Niêm Phong'),
+        actions: [
+          if (_sealId.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Tải lại',
+              onPressed: () =>
+                  ref.read(inspectionProvider.notifier).verifySeal(_sealId),
+            ),
+        ],
+      ),
       body: state.isLoading
           ? const Center(child: CircularProgressIndicator())
           : cert == null
-          ? const Center(child: Text('Không tìm thấy thông tin tem niêm phong'))
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.verified_user_outlined,
+                      size: 48,
+                      color: AppColors.slate400,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      state.errorMessage ??
+                          'Không tìm thấy thông tin tem niêm phong',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.slate700),
+                    ),
+                    if (_sealId.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () => ref
+                            .read(inspectionProvider.notifier)
+                            .verifySeal(_sealId),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Thử lại'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            )
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -224,7 +314,7 @@ class _SealVerificationScreenState
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: cert.isIntact
+                        colors: (cert.isIntact && cert.isOfficialSecondLifeSeal)
                             ? [const Color(0xFF065F46), const Color(0xFF0F766E)]
                             : [
                                 const Color(0xFF991B1B),
@@ -237,7 +327,7 @@ class _SealVerificationScreenState
                       boxShadow: [
                         BoxShadow(
                           color:
-                              (cert.isIntact
+                              ((cert.isIntact && cert.isOfficialSecondLifeSeal)
                                       ? AppColors.passGreen
                                       : AppColors.failRed)
                                   .withValues(alpha: 0.3),
@@ -248,24 +338,32 @@ class _SealVerificationScreenState
                     ),
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Row(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.security,
+                                  cert.isOfficialSecondLifeSeal
+                                      ? Icons.security
+                                      : Icons.warning_amber_rounded,
                                   color: Colors.amber,
-                                  size: 22,
+                                  size: 20,
                                 ),
-                                SizedBox(width: 8),
+                                const SizedBox(width: 6),
                                 Text(
-                                  'SECONDLIFE OFFICIAL SEAL',
-                                  style: TextStyle(
+                                  cert.isOfficialSecondLifeSeal
+                                      ? 'SECONDLIFE OFFICIAL SEAL'
+                                      : 'TEM CHƯA XÁC THỰC CHÍNH THỨC',
+                                  style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w800,
-                                    fontSize: 13,
-                                    letterSpacing: 1.1,
+                                    fontSize: 12,
+                                    letterSpacing: 0.8,
                                   ),
                                 ),
                               ],
@@ -398,14 +496,16 @@ class _SealVerificationScreenState
                                   color: AppColors.slate600,
                                 ),
                               ),
-                              Text(
-                                cert.inspectorName != null &&
-                                        cert.inspectorName!.isNotEmpty
-                                    ? cert.inspectorName!
-                                    : 'Chưa cập nhật KTV',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
+                              Expanded(
+                                child: Text(
+                                  cert.inspectorName != null &&
+                                          cert.inspectorName!.isNotEmpty
+                                      ? cert.inspectorName!
+                                      : 'Chưa cập nhật KTV',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ],
@@ -455,11 +555,15 @@ class _SealVerificationScreenState
                                     color: AppColors.slate600,
                                   ),
                                 ),
-                                Text(
-                                  dateFormatter.format(cert.inspectedAt!),
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
+                                Expanded(
+                                  child: Text(
+                                    dateFormatter.format(
+                                      cert.inspectedAt!.toLocal(),
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -536,7 +640,9 @@ class _SealVerificationScreenState
                                     ),
                                   ),
                                   Text(
-                                    dateFormatter.format(log.scannedAt),
+                                    dateFormatter.format(
+                                      log.scannedAt.toLocal(),
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 11,
                                       color: AppColors.slate500,

@@ -11,3 +11,8 @@ List<String> normalizeRoleCodes(dynamic rawRoles) {
 
 bool hasInspectorRole(dynamic rawRoles) =>
     normalizeRoleCodes(rawRoles).contains('INSPECTOR');
+
+bool canAccessInspectorApp(dynamic rawRoles) {
+  final codes = normalizeRoleCodes(rawRoles);
+  return codes.contains('INSPECTOR') || codes.contains('INSPECTION_CENTER');
+}

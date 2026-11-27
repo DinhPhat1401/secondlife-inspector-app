@@ -146,7 +146,7 @@ class InspectionSealVerification {
           ? DateTime.tryParse(inspectedTimeRaw.toString())
           : null,
       currentSealStatus: json['currentSealStatus'] ?? 'INTACT',
-      isOfficialSecondLifeSeal: json['isOfficialSecondLifeSeal'] ?? true,
+      isOfficialSecondLifeSeal: json['isOfficialSecondLifeSeal'] == true,
       reportSummary: json['reportSummary']?.toString(),
       scanHistory: historyList,
     );
