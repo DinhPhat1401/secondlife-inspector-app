@@ -7,6 +7,18 @@ class ApiEndpoints {
   static const String changePassword = '/api/auth/change-password';
   static const String me = '/api/v1/users/me';
 
+  // Policies & Terms of Service (/api/v1/policies)
+  static const String policyCurrent = '/api/v1/policies/current';
+  static const String policyVersions = '/api/v1/policies/versions';
+  static String policyVersionById(String versionId) =>
+      '/api/v1/policies/versions/$versionId';
+  static const String policyApplicable = '/api/v1/policies/applicable';
+  static const String policyAcceptanceStatus =
+      '/api/v1/policies/acceptance/status';
+  static const String policyAcceptancePending =
+      '/api/v1/policies/acceptance/pending';
+  static const String policyAcceptance = '/api/v1/policies/acceptance';
+
   // Inspector Execution Station
   static const String myAssignedOrders = '/api/v1/inspector/orders';
   static String orderChecklist(String orderId) => '/api/v1/inspector/orders/$orderId/checklist';

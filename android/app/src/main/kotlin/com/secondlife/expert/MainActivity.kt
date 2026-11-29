@@ -1,4 +1,4 @@
-package com.secondlife.secondlife_app_inspector
+package com.secondlife.expert
 
 import io.flutter.embedding.android.FlutterActivity
 

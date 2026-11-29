@@ -771,6 +771,26 @@ class InspectorProfileScreen extends ConsumerWidget {
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(
+                        Icons.gavel_outlined,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text(
+                        'Điều khoản sử dụng & Quy chế hoạt động',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Thông tin pháp lý và quy định vận hành nền tảng SecondLife',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                      onTap: () => context.push('/terms-of-service'),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(
                         Icons.support_agent_outlined,
                         color: AppColors.primary,
                       ),

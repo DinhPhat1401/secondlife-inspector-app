@@ -160,6 +160,14 @@ class AppException implements Exception {
           statusCode: statusCode,
           errorCode: errorCode,
         );
+      case 428:
+        return AppException(
+          message:
+              backendMessage ??
+              'Bạn cần đọc và đồng ý phiên bản điều khoản bắt buộc mới nhất trước khi tiếp tục thao tác này.',
+          statusCode: statusCode,
+          errorCode: errorCode ?? 'POLICY_ACCEPTANCE_REQUIRED',
+        );
       case 429:
         return AppException(
           message:

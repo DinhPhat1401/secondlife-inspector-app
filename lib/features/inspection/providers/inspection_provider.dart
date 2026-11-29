@@ -218,8 +218,13 @@ class InspectionNotifier extends Notifier<InspectionState> {
           .whereType<Map>()
           .map((e) => InspectionOrder.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+      final selected = state.selectedOrder;
+      final removed = selected != null && !list.any((order) => order.id == selected.id);
       state = state.copyWith(
         orders: list,
+        selectedOrder: removed ? null : selected,
+        currentChecklist: removed ? [] : state.currentChecklist,
+        verifiedSeal: removed ? null : state.verifiedSeal,
         isLoading: false,
         errorMessage: null,
       );
@@ -233,6 +238,13 @@ class InspectionNotifier extends Notifier<InspectionState> {
         ),
       );
     }
+  }
+
+  Future<void> refreshAssignedOrders() async {
+    await fetchOrders();
+    if (!ref.mounted || state.errorMessage != null) return;
+    final selected = state.selectedOrder;
+    if (selected != null) await fetchOrderDetail(selected.id);
   }
 
   Future<InspectionOrder?> fetchOrderDetail(String orderId) async {

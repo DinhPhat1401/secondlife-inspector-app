@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.secondlife.secondlife_app_inspector"
+    namespace = "com.secondlife.expert"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.secondlife.secondlife_app_inspector"
+        applicationId = "com.secondlife.expert"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

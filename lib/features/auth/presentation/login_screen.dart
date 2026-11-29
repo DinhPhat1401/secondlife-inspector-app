@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../policy/data/policy_repository.dart';
+import '../../policy/domain/policy_models.dart';
+import '../../policy/presentation/terms_of_service_screen.dart';
 import '../providers/auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -22,6 +25,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     text: kDebugMode ? '123456' : '',
   );
   bool _obscurePassword = true;
+  bool _acceptedTerms = false;
+  bool _showTermsError = false;
+  PolicyVersionModel? _activePolicy;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefetchPolicy();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final error = ref.read(authProvider).errorMessage;
+      if (error != null && error.contains('hết hạn')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -93,17 +118,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 final url = controller.text.trim();
                 if (url.isNotEmpty) {
                   await AppConfig.setCustomBaseUrl(url);
+                  ref.read(policyRepositoryProvider).clearCache();
                   if (dialogCtx.mounted) {
                     Navigator.pop(dialogCtx);
                   }
                   if (mounted) {
-                    setState(() {});
+                    setState(() {
+                      _activePolicy = null;
+                      _acceptedTerms = false;
+                      _showTermsError = false;
+                    });
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text('Đã cập nhật máy chủ: ${AppConfig.baseUrl}'),
                         behavior: SnackBarBehavior.floating,
                       ),
                     );
+                    await _prefetchPolicy(forceRefresh: true);
                   }
                 }
               },
@@ -115,14 +146,62 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  Future<PolicyVersionModel?> _prefetchPolicy({bool forceRefresh = false}) async {
+    try {
+      final policy = await ref
+          .read(policyRepositoryProvider)
+          .getCurrentPolicy(forceRefresh: forceRefresh);
+      if (mounted) {
+        setState(() => _activePolicy = policy);
+      }
+      return policy;
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _submit() async {
-    if (_formKey.currentState?.validate() ?? false) {
-      final success = await ref.read(authProvider.notifier).login(
-            _emailController.text,
-            _passwordController.text,
-          );
-      if (success && mounted) {
-        context.go('/dashboard');
+    final formValid = _formKey.currentState?.validate() ?? false;
+    if (!_acceptedTerms) {
+      setState(() => _showTermsError = true);
+    }
+    if (!formValid || !_acceptedTerms) return;
+
+    final policy = _activePolicy ?? await _prefetchPolicy(forceRefresh: true);
+    if (policy == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Không thể tải phiên bản Điều khoản sử dụng hiện hành. Vui lòng thử lại.',
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    final success = await ref.read(authProvider.notifier).login(
+          _emailController.text,
+          _passwordController.text,
+          acceptTerms: true,
+          acceptedPolicyVersionId: policy.id,
+        );
+    if (success && mounted) {
+      setState(() {
+        _acceptedTerms = false;
+        _showTermsError = false;
+      });
+      context.go('/dashboard');
+    } else if (mounted) {
+      final err = ref.read(authProvider).errorMessage;
+      if (err != null && err.toLowerCase().contains('chính sách')) {
+        await _prefetchPolicy(forceRefresh: true);
+        if (mounted) {
+          setState(() => _acceptedTerms = false);
+        }
       }
     }
   }
@@ -261,7 +340,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+
+                  // Policy Acceptance Checkbox (default unchecked)
+                  PolicyConsentCheckbox(
+                    value: _acceptedTerms,
+                    onChanged: (v) => setState(() {
+                      _acceptedTerms = v;
+                      if (v) _showTermsError = false;
+                    }),
+                    onOpenPolicy: () => context.push(
+                      '/terms-of-service',
+                      extra: _activePolicy,
+                    ),
+                    prefixText: 'Tôi xác nhận đã đọc và đồng ý với ',
+                    linkText: 'Điều khoản sử dụng và Quy chế hoạt động',
+                    suffixText: _activePolicy != null
+                        ? ' hiện hành của SecondLife (Phiên bản ${_activePolicy!.version}).'
+                        : ' hiện hành của SecondLife.',
+                    errorText: _showTermsError && !_acceptedTerms
+                        ? 'Bạn cần xác nhận đồng ý với Điều khoản sử dụng và Quy chế hoạt động hiện hành của SecondLife.'
+                        : null,
+                  ),
+                  const SizedBox(height: 20),
 
                   ElevatedButton(
                     onPressed: auth.isLoading ? null : _submit,

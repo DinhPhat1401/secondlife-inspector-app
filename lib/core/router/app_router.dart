@@ -12,6 +12,8 @@ import '../../features/inspection/presentation/order_detail_screen.dart';
 import '../../features/inspection/presentation/seal_scanner_screen.dart';
 import '../../features/inspection/presentation/seal_verification_screen.dart';
 import '../../features/notifications/presentation/inspector_notifications_screen.dart';
+import '../../features/policy/domain/policy_models.dart';
+import '../../features/policy/presentation/terms_of_service_screen.dart';
 import '../../features/chat/presentation/inspector_chat_center_screen.dart';
 
 class RouterNotifier extends ChangeNotifier {
@@ -22,7 +24,8 @@ class RouterNotifier extends ChangeNotifier {
   }
 
   String? redirect(BuildContext context, GoRouterState state) {
-    if (state.matchedLocation == '/splash') {
+    if (state.matchedLocation == '/splash' ||
+        state.matchedLocation == '/terms-of-service') {
       return null;
     }
 
@@ -62,6 +65,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/terms-of-service',
+        builder: (context, state) {
+          final policy = state.extra is PolicyVersionModel
+              ? state.extra as PolicyVersionModel
+              : null;
+          return TermsOfServiceScreen(initialPolicy: policy);
+        },
+      ),
       GoRoute(
         path: '/',
         redirect: (_, _) => '/dashboard',

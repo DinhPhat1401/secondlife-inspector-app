@@ -8,6 +8,7 @@ import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/auth/role_codes.dart';
 import '../../inspection/providers/inspection_provider.dart';
 import '../../inspection/providers/inspector_stats_provider.dart';
+import '../../policy/data/policy_repository.dart';
 
 class AuthState {
   final bool isAuthenticated;
@@ -114,10 +115,16 @@ class AuthNotifier extends Notifier<AuthState> {
     if (!ref.mounted) return;
     ref.invalidate(inspectionProvider);
     ref.invalidate(inspectorStatsProvider);
+    ref.read(policyConsentNotifierProvider.notifier).reset();
+    ref.read(policyRepositoryProvider).clearCache();
   }
 
   void _handleSessionExpired() {
-    state = const AuthState(isAuthenticated: false, isLoading: false);
+    state = const AuthState(
+      isAuthenticated: false,
+      isLoading: false,
+      errorMessage: 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
+    );
     _clearSessionScopedProviders();
   }
 
@@ -127,12 +134,52 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> _loadStoredSession() async {
     state = state.copyWith(isLoading: true);
-    final token = await _storage.getAccessToken();
+    var token = await _storage.getAccessToken();
     final user = await _storage.getUser();
 
     if (token == null || token.trim().isEmpty) {
-      state = state.copyWith(isAuthenticated: false, isLoading: false);
-      return;
+      final refreshToken = await _storage.getRefreshToken();
+      if (refreshToken == null || refreshToken.trim().isEmpty) {
+        state = state.copyWith(isAuthenticated: false, isLoading: false);
+        return;
+      }
+      try {
+        token = await _apiClient.refreshAccessToken();
+      } on DioException catch (e) {
+        final code = e.response?.statusCode;
+        final temporaryFailure =
+            code == null || code == 408 || code == 429 || code >= 500;
+        if (temporaryFailure &&
+            await _storage.getRefreshToken() != null &&
+            user != null &&
+            canAccessInspectorApp(user['roles'])) {
+          state = state.copyWith(
+            isAuthenticated: true,
+            isLoading: false,
+            roles: normalizeRoleCodes(user['roles']),
+            email: user['email'] ?? state.email,
+            inspectorId: user['id']?.toString() ?? state.inspectorId,
+            inspectorName:
+                user['fullName'] ?? user['name'] ?? state.inspectorName,
+            badgeCode: user['badgeCode']?.toString(),
+            stationHubId: user['stationHubId']?.toString(),
+            stationHubName: user['stationHubName']?.toString(),
+            certificationTitle: user['certificationTitle']?.toString(),
+            phone: user['phone']?.toString(),
+            avatarUrl: user['avatarUrl']?.toString(),
+          );
+          return;
+        }
+        state = const AuthState(isAuthenticated: false, isLoading: false);
+        return;
+      } catch (_) {
+        state = const AuthState(isAuthenticated: false, isLoading: false);
+        return;
+      }
+      if (token == null || token.trim().isEmpty) {
+        state = const AuthState(isAuthenticated: false, isLoading: false);
+        return;
+      }
     }
 
     try {
@@ -264,13 +311,24 @@ class AuthNotifier extends Notifier<AuthState> {
     return canAccessInspectorApp(state.roles);
   }
 
-  Future<bool> login(String email, String password) async {
+  Future<bool> login(
+    String email,
+    String password, {
+    required bool acceptTerms,
+    required String acceptedPolicyVersionId,
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
       final response = await _apiClient.dio.post(
         ApiEndpoints.login,
-        data: {'email': email.trim().toLowerCase(), 'password': password},
+        data: {
+          'email': email.trim().toLowerCase(),
+          'password': password,
+          'acceptTerms': acceptTerms,
+          'acceptedPolicyVersionId': acceptedPolicyVersionId,
+          'acceptanceSource': 'MOBILE_INSPECTOR',
+        },
       );
 
       final raw = response.data;
@@ -387,7 +445,7 @@ class AuthNotifier extends Notifier<AuthState> {
         );
         final cached = await _storage.getUser();
         await _storage.saveUser({
-          if (cached != null) ...cached,
+          ...?cached,
           ...data,
         });
       }
