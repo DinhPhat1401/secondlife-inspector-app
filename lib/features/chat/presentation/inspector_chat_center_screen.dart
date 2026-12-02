@@ -1,19 +1,23 @@
 import 'dart:async';
 import '../../../core/network/realtime_inbox.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/providers/auth_provider.dart';
 
-class InspectorChatCenterScreen extends StatefulWidget {
+class InspectorChatCenterScreen extends ConsumerStatefulWidget {
   const InspectorChatCenterScreen({super.key});
 
   @override
-  State<InspectorChatCenterScreen> createState() => _InspectorChatCenterScreenState();
+  ConsumerState<InspectorChatCenterScreen> createState() =>
+      _InspectorChatCenterScreenState();
 }
 
-class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
+class _InspectorChatCenterScreenState
+    extends ConsumerState<InspectorChatCenterScreen> {
   final ApiClient _api = ApiClient();
   List<Map<String, dynamic>> _conversations = [];
   bool _isLoading = true;
@@ -68,6 +72,29 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
     }
   }
 
+  String _formatRoleLabel(dynamic rawRole) {
+    final role = rawRole?.toString().trim() ?? '';
+    if (role.isEmpty) return 'Trao đổi đơn kiểm định';
+    switch (role.toUpperCase()) {
+      case 'SELLER':
+        return 'Người bán';
+      case 'BUYER':
+        return 'Người mua';
+      case 'INSPECTOR':
+        return 'Kỹ thuật viên';
+      case 'INSPECTION_CENTER':
+        return 'Trung tâm kiểm định';
+      case 'STAFF':
+        return 'Nhân viên hỗ trợ';
+      case 'ADMIN':
+        return 'Quản trị viên';
+      default:
+        return RegExp(r'^[A-Z0-9_]+$').hasMatch(role)
+            ? 'Trao đổi đơn kiểm định'
+            : role;
+    }
+  }
+
   String _formatTime(dynamic rawTime) {
     if (rawTime == null) return '';
     final parsed = DateTime.tryParse(rawTime.toString());
@@ -85,6 +112,7 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
     final title = (conv['partnerName'] ?? conv['otherParticipantName'] ?? conv['postTitle'] ?? conv['name'] ?? 'Hội thoại').toString();
     if (roomId.isEmpty) return;
 
+    final currentUserId = ref.read(authProvider).inspectorId;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -96,6 +124,7 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
         api: _api,
         roomId: roomId,
         title: title,
+        currentUserId: currentUserId,
       ),
     ).then((_) => _fetchConversations());
   }
@@ -161,7 +190,11 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
                         itemBuilder: (context, index) {
                           final conv = _conversations[index];
                           final name = (conv['partnerName'] ?? conv['otherParticipantName'] ?? conv['name'] ?? 'Người dùng SecondLife').toString();
-                          final subtitle = (conv['postTitle'] ?? conv['role'] ?? 'Trao đổi đơn kiểm định').toString();
+                          final subtitle =
+                              (conv['postTitle']?.toString().trim().isNotEmpty ??
+                                      false)
+                                  ? conv['postTitle'].toString().trim()
+                                  : _formatRoleLabel(conv['role']);
                           final lastMessage = (conv['lastMessage'] ?? conv['lastMessageContent'] ?? 'Chưa có tin nhắn').toString();
                           final timeText = _formatTime(conv['lastMessageAt'] ?? conv['updatedAt'] ?? conv['time']);
                           final unread = (conv['unreadCount'] as num?)?.toInt() ?? (conv['unread'] as num?)?.toInt() ?? 0;
@@ -187,6 +220,7 @@ class _InspectorChatCenterScreenState extends State<InspectorChatCenterScreen> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 Text(
                                   timeText,
                                   style: TextStyle(
@@ -246,11 +280,13 @@ class _ChatRoomSheet extends StatefulWidget {
   final ApiClient api;
   final String roomId;
   final String title;
+  final String currentUserId;
 
   const _ChatRoomSheet({
     required this.api,
     required this.roomId,
     required this.title,
+    required this.currentUserId,
   });
 
   @override
@@ -340,7 +376,12 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
           child: Column(
             children: [
               ListTile(
-                title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                title: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
                 trailing: IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(context),
@@ -366,23 +407,83 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                                           '')
                                       .toString();
                               final sender = (m['senderName'] ?? '').toString();
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: AppColors.slate100,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (sender.isNotEmpty)
+                              final senderId =
+                                  (m['senderId'] ?? m['userId'] ?? '')
+                                      .toString();
+                              final isMe = widget.currentUserId.isNotEmpty &&
+                                  senderId == widget.currentUserId;
+                              final rawTs = m['createdAt'] ?? m['sentAt'];
+                              final ts = rawTs != null
+                                  ? DateTime.tryParse(rawTs.toString())
+                                        ?.toLocal()
+                                  : null;
+                              final timeLabel = ts != null
+                                  ? DateFormat('HH:mm').format(ts)
+                                  : '';
+                              return Align(
+                                alignment: isMe
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    maxWidth:
+                                        MediaQuery.of(ctx).size.width * 0.78,
+                                  ),
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isMe
+                                        ? AppColors.primary
+                                        : AppColors.slate100,
+                                    borderRadius: BorderRadius.only(
+                                      topLeft: const Radius.circular(14),
+                                      topRight: const Radius.circular(14),
+                                      bottomLeft: Radius.circular(isMe ? 14 : 4),
+                                      bottomRight: Radius.circular(isMe ? 4 : 14),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: isMe
+                                        ? CrossAxisAlignment.end
+                                        : CrossAxisAlignment.start,
+                                    children: [
+                                      if (!isMe && sender.isNotEmpty) ...[
+                                        Text(
+                                          sender,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                      ],
                                       Text(
-                                        sender,
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                        content,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: isMe
+                                              ? Colors.white
+                                              : AppColors.slate900,
+                                        ),
                                       ),
-                                    Text(content, style: const TextStyle(fontSize: 13, color: AppColors.slate900)),
-                                  ],
+                                      if (timeLabel.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          timeLabel,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: isMe
+                                                ? Colors.white70
+                                                : AppColors.slate400,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 ),
                               );
                             },

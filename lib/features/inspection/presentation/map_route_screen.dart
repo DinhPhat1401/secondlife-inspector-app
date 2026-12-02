@@ -311,7 +311,7 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                             'Cách ${_selectedOrderOnMap!.travelDistanceKm} km',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.mapBlue, fontSize: 12),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Phí di chuyển: ${currencyFormatter.format(_selectedOrderOnMap!.travelFee)}',

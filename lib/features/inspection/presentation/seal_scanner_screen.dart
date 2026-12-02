@@ -81,11 +81,17 @@ class _SealScannerScreenState extends ConsumerState<SealScannerScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Row(
           children: [
             Icon(Icons.keyboard_outlined, color: AppColors.primary),
             SizedBox(width: 8),
-            Text('Nhập Mã Tem Thủ Công'),
+            Expanded(
+              child: Text(
+                'Nhập Mã Tem Thủ Công',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
           ],
         ),
         content: Column(

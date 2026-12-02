@@ -7,17 +7,20 @@ import '../../models/inspection_order.dart';
 class DigitalInspectionCertificateSheet extends StatelessWidget {
   final InspectionOrder order;
   final List<ChecklistItem> checklist;
+  final bool isPreview;
 
   const DigitalInspectionCertificateSheet({
     super.key,
     required this.order,
     this.checklist = const [],
+    this.isPreview = false,
   });
 
   static Future<void> show(
     BuildContext context, {
     required InspectionOrder order,
     List<ChecklistItem> checklist = const [],
+    bool isPreview = false,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -27,6 +30,7 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
       builder: (_) => DigitalInspectionCertificateSheet(
         order: order,
         checklist: checklist,
+        isPreview: isPreview,
       ),
     );
   }
@@ -56,10 +60,15 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                   color: isFailed ? AppColors.failRed : AppColors.passGreen,
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Chứng Nhận Kiểm Định Số',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    isPreview
+                        ? 'Xem Trước Chứng Nhận Số'
+                        : 'Chứng Nhận Kiểm Định Số',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -141,7 +150,7 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                                 order.conditionGrade!.isNotEmpty)
                               _chip(
                                 Icons.workspace_premium_outlined,
-                                'Hạng: ${order.conditionGrade}',
+                                'Hạng: ${order.conditionGradeLabel}',
                               ),
                             _chip(
                               order.isAtHome
@@ -193,7 +202,15 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                         ),
                       ],
                     ),
-                  if (order.note != null && order.note!.trim().isNotEmpty) ...[
+                  if (order.parsedPackagingLabel != null)
+                    _infoRow('Tình trạng bao bì', order.parsedPackagingLabel!),
+                  if (order.parsedAccessoriesNote != null &&
+                      order.parsedAccessoriesNote!.isNotEmpty)
+                    _infoRow('Phụ kiện đi kèm', order.parsedAccessoriesNote!),
+                  if (order.parsedExteriorNote != null &&
+                      order.parsedExteriorNote!.isNotEmpty)
+                    _infoRow('Ghi chú ngoại quan', order.parsedExteriorNote!),
+                  if (order.cleanConclusionNote.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Text(
                       'Kết luận kỹ thuật',
@@ -212,7 +229,7 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                         border: Border.all(color: AppColors.cardBorder),
                       ),
                       child: Text(
-                        order.note!.trim(),
+                        order.cleanConclusionNote,
                         style: const TextStyle(fontSize: 13, height: 1.4),
                       ),
                     ),

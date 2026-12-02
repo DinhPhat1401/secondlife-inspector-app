@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:secondlife_app_inspector/features/inspection/domain/inspection_report_validation.dart';
 import 'package:secondlife_app_inspector/features/inspection/models/checklist_item.dart';
+import 'package:secondlife_app_inspector/features/inspection/models/inspection_order.dart';
 
 void main() {
   ChecklistItem criterion({bool? passed, bool mandatory = true}) =>
@@ -65,7 +66,7 @@ void main() {
       expect(validate(outcome: 'FAILED', score: 50, grade: 'Fair'), isNull);
       expect(
         validate(outcome: 'FAILED', score: 50, grade: 'B - Tốt (Ổn Định)'),
-        contains('Like New, Good hoặc Fair'),
+        contains('Như mới, Rất đẹp hoặc Đã qua sử dụng'),
       );
     });
 
@@ -103,6 +104,90 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('validateAll returns all simultaneous validation errors', () {
+      final errors = InspectionReportValidation.validateAll(
+        outcome: 'PASSED',
+        conditionScore: 60,
+        conditionGrade: 'InvalidGrade',
+        checklist: [
+          criterion(passed: null),
+          ChecklistItem(
+            id: 'criterion-2',
+            itemTitle: 'An toàn điện',
+            criteriaDescription: 'Không rò điện',
+            mandatory: true,
+            passed: false,
+          ),
+        ],
+        evidencePhotoCount: 0,
+        evidenceUploading: true,
+        signatureConfirmed: false,
+      );
+
+      expect(errors.length, 7);
+      expect(
+        errors,
+        containsAll([
+          contains('đánh giá tất cả tiêu chí bắt buộc'),
+          contains('có tiêu chí bắt buộc không đạt'),
+          contains('lớn hơn 75'),
+          contains('Như mới, Rất đẹp hoặc Đã qua sử dụng'),
+          contains('đang tải lên'),
+          contains('ít nhất 1 ảnh minh chứng'),
+          contains('xác nhận đính kèm chữ ký'),
+        ]),
+      );
+    });
+
+    test('validateAll returns empty list when all gates pass', () {
+      final errors = InspectionReportValidation.validateAll(
+        outcome: 'PASSED',
+        conditionScore: 88,
+        conditionGrade: 'Good',
+        checklist: [criterion(passed: true)],
+        evidencePhotoCount: 3,
+        evidenceUploading: false,
+        signatureConfirmed: true,
+      );
+      expect(errors, isEmpty);
+    });
+  });
+
+  group('InspectionOrder At-Home Check-In Window', () {
+    test('isAtHomeCheckInTooEarly blocks canStartInspection before -30m window', () {
+      final tooEarlyOrder = InspectionOrder.fromJson({
+        'id': 'ins-early-1',
+        'postTitle': 'Tủ lạnh Panasonic',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': DateTime.now()
+            .add(const Duration(minutes: 60))
+            .toIso8601String(),
+      });
+
+      expect(tooEarlyOrder.isAtHomeCheckInTooEarly, isTrue);
+      expect(tooEarlyOrder.isAtHomeCheckInExpired, isFalse);
+      expect(tooEarlyOrder.canStartInspection, isFalse);
+    });
+
+    test('canStartInspection is allowed within +-30m at-home check-in window', () {
+      final inWindowOrder = InspectionOrder.fromJson({
+        'id': 'ins-window-1',
+        'postTitle': 'Máy giặt Electrolux',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': DateTime.now()
+            .add(const Duration(minutes: 10))
+            .toIso8601String(),
+      });
+
+      expect(inWindowOrder.isAtHomeCheckInTooEarly, isFalse);
+      expect(inWindowOrder.isAtHomeCheckInExpired, isFalse);
+      expect(inWindowOrder.canStartInspection, isTrue);
     });
   });
 }

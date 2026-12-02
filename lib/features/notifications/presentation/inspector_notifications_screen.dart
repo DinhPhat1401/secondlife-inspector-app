@@ -333,6 +333,7 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                                       ),
                                                     ),
                                                   ),
+                                                  const SizedBox(width: 8),
                                                   Text(
                                                     timeText,
                                                     style: const TextStyle(fontSize: 11, color: AppColors.slate400),
@@ -350,25 +351,24 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                               ),
                                                 if (orderId != null && orderId.isNotEmpty) ...[
                                                   const SizedBox(height: 10),
-                                                  SizedBox(
-                                                    height: 32,
-                                                    child: OutlinedButton.icon(
-                                                      onPressed: () {
-                                                        _markOneAsRead(item);
-                                                        context.push(
-                                                          '/inspector/orders/${Uri.encodeComponent(orderId)}',
-                                                        );
-                                                      },
-                                                      icon: const Icon(Icons.arrow_forward_rounded, size: 14),
+                                                  OutlinedButton.icon(
+                                                    onPressed: () {
+                                                      _markOneAsRead(item);
+                                                      context.push(
+                                                        '/inspector/orders/${Uri.encodeComponent(orderId)}',
+                                                      );
+                                                    },
+                                                    icon: const Icon(Icons.arrow_forward_rounded, size: 14),
                                                     label: const Text('Xem chi tiết đơn', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                                     style: OutlinedButton.styleFrom(
                                                       foregroundColor: AppColors.primary,
                                                       side: const BorderSide(color: AppColors.primary),
-                                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                      minimumSize: const Size(0, 32),
+                                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                                     ),
                                                   ),
-                                                ),
-                                              ],
+                                                ],
                                             ],
                                           ),
                                         ),

@@ -1,3 +1,5 @@
+import 'inspection_order.dart';
+
 class InspectionSealLog {
   final String id;
   final String tamperSealId;
@@ -56,11 +58,11 @@ class InspectionSealLog {
   String get scanStageLabel {
     switch (scanStage) {
       case 'INITIAL_SEAL':
-        return 'Dán tem niêm phong ban đầu (KTV)';
+        return 'Dán tem niêm phong ban đầu (Kỹ thuật viên)';
       case 'SELLER_TO_CENTER':
-        return 'Người bán bàn giao gửi tới Hub';
+        return 'Người bán bàn giao gửi tới Trung tâm kiểm định';
       case 'CENTER_RECEIVE':
-        return 'Hub tiếp nhận niêm phong & lưu kho';
+        return 'Trung tâm kiểm định tiếp nhận niêm phong & lưu kho';
       case 'CARRIER_HANDOVER':
         return 'Bàn giao tài xế vận chuyển';
       case 'DELIVERED_BUYER':
@@ -68,7 +70,7 @@ class InspectionSealLog {
       case 'RETURN_TO_SELLER':
         return 'Hoàn trả hàng về cho người bán';
       default:
-        return scanStage;
+        return 'Cập nhật trạng thái tem';
     }
   }
 
@@ -153,4 +155,9 @@ class InspectionSealVerification {
   }
 
   bool get isIntact => currentSealStatus.toUpperCase() == 'INTACT';
+  String get conditionGradeLabel =>
+      InspectionOrder.formatConditionGrade(conditionGrade);
+  String get inspectionStatusLabel =>
+      InspectionOrder.formatStatus(inspectionStatus);
+  String get sealStatusLabel => isIntact ? 'Nguyên vẹn' : 'Có dấu hiệu cậy';
 }

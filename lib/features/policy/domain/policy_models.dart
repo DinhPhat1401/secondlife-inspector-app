@@ -88,7 +88,7 @@ class PolicyVersionModel {
       case 'PRIVACY_POLICY':
         return 'Chính sách bảo mật';
       default:
-        return type;
+        return 'Điều khoản & Chính sách';
     }
   }
 
@@ -109,7 +109,7 @@ class PolicyVersionModel {
       case 'STAFF':
         return 'Nhân viên vận hành';
       default:
-        return audience;
+        return 'Người dùng hệ thống';
     }
   }
 
@@ -126,7 +126,7 @@ class PolicyVersionModel {
       case 'DRAFT':
         return 'Bản nháp';
       default:
-        return status;
+        return 'Đang cập nhật';
     }
   }
 }

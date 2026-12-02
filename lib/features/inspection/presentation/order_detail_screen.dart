@@ -145,6 +145,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
@@ -254,6 +255,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -270,7 +272,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             ],
           ),
           content: const Text(
-            'Xác nhận thiết bị đã có mặt tại bàn kỹ thuật và chuyển trạng thái đơn sang Đang kiểm định (INSPECTING)?',
+            'Xác nhận thiết bị đã có mặt tại bàn kỹ thuật và chuyển trạng thái đơn sang Đang kiểm định?',
             style: TextStyle(fontSize: 13.5, color: AppColors.slate700),
           ),
           actions: [
@@ -300,7 +302,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Đã bắt đầu kiểm định tại trung tâm! Trạng thái: INSPECTING',
+              'Đã bắt đầu kiểm định tại trung tâm!',
             ),
             backgroundColor: AppColors.primary,
           ),
@@ -315,6 +317,45 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         );
       }
     }
+  }
+
+  void _showImageLightbox(String url) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(14),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Image.network(
+                url,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox(
+                  height: 220,
+                  child: Center(
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white70,
+                      size: 48,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.pop(ctx),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openChecklist(InspectionOrder order) async {
@@ -587,17 +628,34 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child:
-                              order.postImageUrls.isNotEmpty &&
+                        GestureDetector(
+                          onTap: order.postImageUrls.isNotEmpty &&
                                   order.postImageUrls.first.trim().isNotEmpty
-                              ? Image.network(
+                              ? () => _showImageLightbox(
                                   order.postImageUrls.first,
-                                  width: 80,
-                                  height: 80,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
+                                )
+                              : null,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child:
+                                order.postImageUrls.isNotEmpty &&
+                                    order.postImageUrls.first.trim().isNotEmpty
+                                ? Image.network(
+                                    order.postImageUrls.first,
+                                    width: 80,
+                                    height: 80,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      width: 80,
+                                      height: 80,
+                                      color: AppColors.slate100,
+                                      child: const Icon(
+                                        Icons.devices,
+                                        color: AppColors.slate400,
+                                      ),
+                                    ),
+                                  )
+                                : Container(
                                     width: 80,
                                     height: 80,
                                     color: AppColors.slate100,
@@ -606,16 +664,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                                       color: AppColors.slate400,
                                     ),
                                   ),
-                                )
-                              : Container(
-                                  width: 80,
-                                  height: 80,
-                                  color: AppColors.slate100,
-                                  child: const Icon(
-                                    Icons.devices,
-                                    color: AppColors.slate400,
-                                  ),
-                                ),
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -642,6 +691,51 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         ),
                       ],
                     ),
+                    if (order.postImageUrls.length > 1) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Ảnh sản phẩm tin đăng (${order.postImageUrls.length} ảnh — chạm để phóng to)',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.slate500,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 64,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: order.postImageUrls.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (_, idx) {
+                            final url = order.postImageUrls[idx];
+                            return GestureDetector(
+                              onTap: () => _showImageLightbox(url),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.network(
+                                  url,
+                                  width: 64,
+                                  height: 64,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: 64,
+                                    height: 64,
+                                    color: AppColors.slate100,
+                                    child: const Icon(
+                                      Icons.broken_image_outlined,
+                                      size: 20,
+                                      color: AppColors.slate400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -702,7 +796,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'SĐT: ${order.sellerPhone ?? "N/A"}',
+                                'SĐT: ${order.sellerPhone ?? "Chưa cập nhật"}',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppColors.primary,
@@ -795,7 +889,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'SĐT: ${order.buyerPhone ?? "N/A"}',
+                                  'SĐT: ${order.buyerPhone ?? "Chưa cập nhật"}',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: AppColors.slate600,
@@ -992,7 +1086,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         _buildFinancialRow(
                           'Đánh giá chất lượng:',
                           '${order.conditionScore != null ? "${order.conditionScore}/100" : "--"}'
-                              '${(order.conditionGrade?.trim().isNotEmpty ?? false) ? " (${order.conditionGrade})" : ""}',
+                              '${(order.conditionGrade?.trim().isNotEmpty ?? false) ? " (${order.conditionGradeLabel})" : ""}',
                           valueColor: AppColors.primary,
                         ),
                       if (order.tamperSealId != null &&
@@ -1016,8 +1110,30 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           ),
                         ),
                       ],
-                      if (order.note != null &&
-                          order.note!.trim().isNotEmpty) ...[
+                      if (order.parsedPackagingLabel != null) ...[
+                        const SizedBox(height: 8),
+                        _buildFinancialRow(
+                          'Tình trạng bao bì:',
+                          order.parsedPackagingLabel!,
+                        ),
+                      ],
+                      if (order.parsedAccessoriesNote != null &&
+                          order.parsedAccessoriesNote!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _buildFinancialRow(
+                          'Phụ kiện đi kèm:',
+                          order.parsedAccessoriesNote!,
+                        ),
+                      ],
+                      if (order.parsedExteriorNote != null &&
+                          order.parsedExteriorNote!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _buildFinancialRow(
+                          'Ghi chú ngoại quan:',
+                          order.parsedExteriorNote!,
+                        ),
+                      ],
+                      if (order.cleanConclusionNote.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         const Text(
                           'Kết luận kỹ thuật viên:',
@@ -1029,7 +1145,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          order.note!,
+                          order.cleanConclusionNote,
                           style: const TextStyle(
                             fontSize: 13,
                             color: AppColors.slate800,
@@ -1052,20 +1168,23 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           runSpacing: 8,
                           children: order.evidencePhotoUrls
                               .map(
-                                (url) => ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.network(
-                                    url,
-                                    width: 68,
-                                    height: 68,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => Container(
+                                (url) => GestureDetector(
+                                  onTap: () => _showImageLightbox(url),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Image.network(
+                                      url,
                                       width: 68,
                                       height: 68,
-                                      color: AppColors.slate100,
-                                      child: const Icon(
-                                        Icons.broken_image_outlined,
-                                        color: AppColors.slate400,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => Container(
+                                        width: 68,
+                                        height: 68,
+                                        color: AppColors.slate100,
+                                        child: const Icon(
+                                          Icons.broken_image_outlined,
+                                          color: AppColors.slate400,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1137,8 +1256,108 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     ],
                     const SizedBox(height: 8),
                     const Text(
-                      'Đang chờ Người bán xác nhận khung giờ này trên Seller App.',
+                      'Đang chờ Người bán xác nhận khung giờ này trên ứng dụng Người bán.',
                       style: TextStyle(fontSize: 12, color: AppColors.slate600),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            if (order.isAtHomeCheckInExpired) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.failRedLight,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.failRed.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.event_busy_outlined,
+                      size: 18,
+                      color: AppColors.failRed,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Đã quá 30 phút sau giờ hẹn kiểm định tại nhà. Trung tâm kiểm định cần hẹn lại khung giờ mới với Người bán.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.failRed,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (order.isAtHomeCheckInTooEarly) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.amberLight,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.amber),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 18,
+                      color: AppColors.secondary,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Chưa đến giờ tiếp nhận đơn. Cửa sổ check-in tại nhà mở từ 30 phút trước giờ hẹn.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.slate900,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (order.isWaitingHubReceipt) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.local_shipping_outlined,
+                      size: 18,
+                      color: AppColors.mapBlue,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Kiện hàng đang trên đường vận chuyển đến Trung tâm kiểm định. Nút bắt đầu kiểm định sẽ mở sau khi Trung tâm xác nhận tiếp nhận thiết bị.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E3A8A),
+                          height: 1.35,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1184,6 +1403,36 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.secondary,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 16,
+                    horizontal: 12,
+                  ),
+                ),
+              )
+            else if (order.isAtHomeCheckInTooEarly)
+              ElevatedButton.icon(
+                onPressed: null,
+                icon: const Icon(Icons.schedule_rounded),
+                label: const Text(
+                  'Chưa đến giờ check-in',
+                  textAlign: TextAlign.center,
+                ),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 16,
+                    horizontal: 12,
+                  ),
+                ),
+              )
+            else if (order.isAtHomeCheckInExpired)
+              ElevatedButton.icon(
+                onPressed: null,
+                icon: const Icon(Icons.event_busy_outlined),
+                label: const Text(
+                  'Quá hạn check-in · Chờ trung tâm hẹn lại',
+                  textAlign: TextAlign.center,
+                ),
+                style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     vertical: 16,
                     horizontal: 12,
@@ -1265,29 +1514,42 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   }
 
   String _shiftLabel(String shift) {
-    switch (shift.toUpperCase()) {
+    final trimmed = shift.trim();
+    switch (trimmed.toUpperCase()) {
       case 'MORNING':
         return 'Ca sáng 08:30 - 12:00';
       case 'AFTERNOON':
         return 'Ca chiều 13:30 - 17:30';
+      case 'EVENING':
+        return 'Ca tối 18:00 - 21:00';
+      case 'FULL_DAY':
+        return 'Cả ngày';
       default:
-        return shift;
+        return RegExp(r'^[A-Z0-9_]+$').hasMatch(trimmed)
+            ? 'Linh hoạt'
+            : trimmed;
     }
   }
 
   String _appointmentStatusLabel(String status) {
-    switch (status.toUpperCase()) {
+    switch (status.trim().toUpperCase()) {
       case 'PENDING':
       case 'PENDING_CENTER_CONFIRMATION':
         return 'Chờ trung tâm xác nhận';
       case 'COUNTERED_BY_CENTER':
-        return 'Trung tâm đề xuất lịch mới (Chờ Seller duyệt)';
+        return 'Trung tâm đề xuất lịch mới (Chờ Người bán duyệt)';
       case 'CONFIRMED':
         return 'Đã xác nhận lịch hẹn';
       case 'REJECTED':
         return 'Đã từ chối lịch hẹn';
+      case 'CANCELLED':
+        return 'Đã hủy lịch hẹn';
+      case 'EXPIRED':
+        return 'Lịch hẹn đã hết hạn';
+      case 'RESCHEDULED':
+        return 'Đã dời lịch hẹn';
       default:
-        return status;
+        return 'Đang cập nhật';
     }
   }
 }

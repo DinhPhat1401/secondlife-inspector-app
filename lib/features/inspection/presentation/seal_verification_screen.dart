@@ -102,7 +102,23 @@ class _SealVerificationScreenState
                   DropdownMenuItem(
                     value: 'INITIAL_SEAL',
                     child: Text(
-                      'KTV dán tem niêm phong ban đầu',
+                      'Kỹ thuật viên dán tem niêm phong ban đầu',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'SELLER_TO_CENTER',
+                    child: Text(
+                      'Chuyển hàng từ Người bán đến Trung tâm kiểm định',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'CENTER_RECEIVE',
+                    child: Text(
+                      'Tiếp nhận kiện hàng tại Trung tâm',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -123,6 +139,14 @@ class _SealVerificationScreenState
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  DropdownMenuItem(
+                    value: 'RETURN_TO_SELLER',
+                    child: Text(
+                      'Hoàn trả kiện hàng về Người bán',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
                 onChanged: (val) => setModalState(() => selectedStage = val!),
               ),
@@ -137,7 +161,7 @@ class _SealVerificationScreenState
                   DropdownMenuItem(
                     value: 'INTACT',
                     child: Text(
-                      'INTACT - Còn nguyên vẹn (Đạt)',
+                      'Còn nguyên vẹn (Đạt)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -145,7 +169,7 @@ class _SealVerificationScreenState
                   DropdownMenuItem(
                     value: 'TAMPERED',
                     child: Text(
-                      'TAMPERED - Bị rách / Bong tróc (Cảnh báo)',
+                      'Bị rách / Bong tróc (Cảnh báo)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -181,9 +205,10 @@ class _SealVerificationScreenState
                     final confirmed = await showDialog<bool>(
                       context: ctx,
                       builder: (dCtx) => AlertDialog(
+                        scrollable: true,
                         title: const Text('Xác nhận cảnh báo rách tem?'),
                         content: const Text(
-                          'Ghi nhận trạng thái TAMPERED sẽ gửi cảnh báo trực tiếp tới người mua và lưu vào lịch sử niêm phong không thể hoàn tác.',
+                          'Ghi nhận trạng thái rách/bong tróc tem sẽ gửi cảnh báo trực tiếp tới người mua và lưu vào lịch sử niêm phong không thể hoàn tác.',
                         ),
                         actions: [
                           TextButton(
@@ -355,15 +380,17 @@ class _SealVerificationScreenState
                                   size: 20,
                                 ),
                                 const SizedBox(width: 6),
-                                Text(
-                                  cert.isOfficialSecondLifeSeal
-                                      ? 'SECONDLIFE OFFICIAL SEAL'
-                                      : 'TEM CHƯA XÁC THỰC CHÍNH THỨC',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
-                                    letterSpacing: 0.8,
+                                Flexible(
+                                  child: Text(
+                                    cert.isOfficialSecondLifeSeal
+                                        ? 'TEM NIÊM PHONG CHÍNH THỨC SECONDLIFE'
+                                        : 'TEM CHƯA XÁC THỰC CHÍNH THỨC',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                      letterSpacing: 0.8,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -420,13 +447,17 @@ class _SealVerificationScreenState
                           ),
                           const SizedBox(height: 12),
                         ],
-                        Text(
-                          cert.tamperSealId,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2.0,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            cert.tamperSealId,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2.0,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -444,22 +475,34 @@ class _SealVerificationScreenState
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            _buildBadgeColumn(
-                              'Điểm Đánh Giá',
-                              '${cert.conditionScore}/100',
+                            Expanded(
+                              child: _buildBadgeColumn(
+                                'Điểm Đánh Giá',
+                                '${cert.conditionScore}/100',
+                              ),
                             ),
                             Container(
                               height: 28,
                               width: 1,
                               color: Colors.white30,
                             ),
-                            _buildBadgeColumn('Phân Hạng', cert.conditionGrade),
+                            Expanded(
+                              child: _buildBadgeColumn(
+                                'Phân Hạng',
+                                cert.conditionGradeLabel,
+                              ),
+                            ),
                             Container(
                               height: 28,
                               width: 1,
                               color: Colors.white30,
                             ),
-                            _buildBadgeColumn('Kết Quả', cert.inspectionStatus),
+                            Expanded(
+                              child: _buildBadgeColumn(
+                                'Kết Quả',
+                                cert.inspectionStatusLabel,
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -482,6 +525,7 @@ class _SealVerificationScreenState
                           ),
                           const SizedBox(height: 12),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Icon(
                                 Icons.engineering_outlined,
@@ -489,22 +533,27 @@ class _SealVerificationScreenState
                                 color: AppColors.primary,
                               ),
                               const SizedBox(width: 8),
-                              const Text(
-                                'KTV chịu trách nhiệm: ',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.slate600,
-                                ),
-                              ),
                               Expanded(
-                                child: Text(
-                                  cert.inspectorName != null &&
-                                          cert.inspectorName!.isNotEmpty
-                                      ? cert.inspectorName!
-                                      : 'Chưa cập nhật KTV',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
+                                child: Text.rich(
+                                  TextSpan(
+                                    text: 'Kỹ thuật viên chịu trách nhiệm: ',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.slate600,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text:
+                                            cert.inspectorName != null &&
+                                                cert.inspectorName!.isNotEmpty
+                                            ? cert.inspectorName!
+                                            : 'Chưa cập nhật kỹ thuật viên',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.slate900,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -512,6 +561,7 @@ class _SealVerificationScreenState
                           ),
                           const SizedBox(height: 8),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Icon(
                                 Icons.corporate_fare,
@@ -519,20 +569,28 @@ class _SealVerificationScreenState
                                 color: AppColors.slate600,
                               ),
                               const SizedBox(width: 8),
-                              const Text(
-                                'Đơn vị cấp: ',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.slate600,
-                                ),
-                              ),
                               Expanded(
-                                child: Text(
-                                  cert.inspectionCenterName ??
-                                      'Trung tâm Kỹ thuật SecondLife',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
+                                child: Text.rich(
+                                  TextSpan(
+                                    text: 'Đơn vị cấp: ',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.slate600,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text:
+                                            cert.inspectionCenterName != null &&
+                                                cert.inspectionCenterName!
+                                                    .isNotEmpty
+                                            ? cert.inspectionCenterName!
+                                            : 'Trung tâm Kỹ thuật SecondLife',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.slate900,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -541,6 +599,7 @@ class _SealVerificationScreenState
                           if (cert.inspectedAt != null) ...[
                             const SizedBox(height: 8),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Icon(
                                   Icons.access_time,
@@ -548,21 +607,25 @@ class _SealVerificationScreenState
                                   color: AppColors.amber,
                                 ),
                                 const SizedBox(width: 8),
-                                const Text(
-                                  'Thời điểm kiểm định: ',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.slate600,
-                                  ),
-                                ),
                                 Expanded(
-                                  child: Text(
-                                    dateFormatter.format(
-                                      cert.inspectedAt!.toLocal(),
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
+                                  child: Text.rich(
+                                    TextSpan(
+                                      text: 'Thời điểm kiểm định: ',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.slate600,
+                                      ),
+                                      children: [
+                                        TextSpan(
+                                          text: dateFormatter.format(
+                                            cert.inspectedAt!.toLocal(),
+                                          ),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.slate900,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -639,6 +702,7 @@ class _SealVerificationScreenState
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     dateFormatter.format(
                                       log.scannedAt.toLocal(),
@@ -681,12 +745,14 @@ class _SealVerificationScreenState
                                       color: AppColors.primary,
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      'GPS: ${log.latitude!.toStringAsFixed(5)}, ${log.longitude!.toStringAsFixed(5)}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.primaryDark,
+                                    Expanded(
+                                      child: Text(
+                                        'GPS: ${log.latitude!.toStringAsFixed(5)}, ${log.longitude!.toStringAsFixed(5)}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.primaryDark,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -726,22 +792,31 @@ class _SealVerificationScreenState
   }
 
   Widget _buildBadgeColumn(String title, String value) {
-    return Column(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(color: Colors.white70, fontSize: 11),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

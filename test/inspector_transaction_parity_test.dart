@@ -95,6 +95,46 @@ void main() {
       expect(withPhoto.passed, isNull);
       expect(withPhoto.photoProofUrl, 'https://cdn.test/p1.jpg');
     });
+
+    test('InspectionOrder builds and parses Web FE structured note tags and check-in/Hub gating', () {
+      final structured = InspectionOrder.buildStructuredNote(
+        packagingCode: 'SLIGHT_DAMAGE',
+        accessoriesNote: 'Đủ dây nguồn, hộp gốc',
+        exteriorNote: 'Xước nhẹ góc dưới',
+        conclusionNote: 'Máy chạy êm ổn định',
+      );
+      expect(structured, contains('[Bao bì: Trầy xước nhẹ]'));
+      expect(structured, contains('[Phụ kiện: Đủ dây nguồn, hộp gốc]'));
+      expect(structured, contains('[Ngoại quan: Xước nhẹ góc dưới]'));
+
+      final parsed = InspectionOrder.fromJson({
+        'id': 'ins-structured-1',
+        'postTitle': 'Tủ lạnh Inverter',
+        'orderType': 'AT_CENTER',
+        'status': 'SHIPPING_TO_CENTER',
+        'note': structured,
+      });
+      expect(parsed.parsedPackagingCode, 'SLIGHT_DAMAGE');
+      expect(parsed.parsedPackagingLabel, 'Trầy xước nhẹ');
+      expect(parsed.parsedAccessoriesNote, 'Đủ dây nguồn, hộp gốc');
+      expect(parsed.parsedExteriorNote, 'Xước nhẹ góc dưới');
+      expect(parsed.cleanConclusionNote, 'Máy chạy êm ổn định');
+      expect(parsed.isWaitingHubReceipt, isTrue);
+      expect(parsed.canStartInspection, isFalse);
+
+      final expiredHome = InspectionOrder.fromJson({
+        'id': 'ins-expired-1',
+        'postTitle': 'Máy giặt LG',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': DateTime.now()
+            .subtract(const Duration(minutes: 45))
+            .toIso8601String(),
+      });
+      expect(expiredHome.isAtHomeCheckInExpired, isTrue);
+      expect(expiredHome.canStartInspection, isFalse);
+    });
   });
 
   group('Inspector Parity Widget & Responsive Tests (360x800 & 390x844)', () {
@@ -152,8 +192,47 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('SECONDLIFE OFFICIAL SEAL'), findsNothing);
+      expect(find.text('TEM NIÊM PHONG CHÍNH THỨC SECONDLIFE'), findsNothing);
       expect(find.text('TEM CHƯA XÁC THỰC CHÍNH THỨC'), findsOneWidget);
+      expect(find.text('Đạt chuẩn'), findsOneWidget);
+      expect(find.text('Rất đẹp'), findsOneWidget);
+      expect(find.text('PASSED'), findsNothing);
+      expect(find.text('Good'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    test('All display getters localize raw enums and never return raw enum fallbacks', () {
+      expect(InspectionOrder.formatStatus('PASSED'), 'Đạt chuẩn');
+      expect(InspectionOrder.formatStatus('FAILED'), 'Không đạt');
+      expect(InspectionOrder.formatStatus('IN_PROGRESS'), 'Đang thực hiện');
+      expect(InspectionOrder.formatStatus('UNKNOWN_RAW_ENUM'), 'Đang xử lý');
+
+      expect(InspectionOrder.formatConditionGrade('Like New'), 'Như mới');
+      expect(InspectionOrder.formatConditionGrade('Good'), 'Rất đẹp');
+      expect(InspectionOrder.formatConditionGrade('Fair'), 'Đã qua sử dụng');
+      expect(InspectionOrder.formatConditionGrade('GRADE_A'), 'Hạng A');
+      expect(InspectionOrder.formatConditionGrade('UNKNOWN_GRADE'), 'Chưa phân hạng');
+
+      final unknownLog = InspectionSealLog(
+        id: 'log-x',
+        tamperSealId: 'SL-SEAL-X',
+        scanStage: 'CUSTOM_UNKNOWN_STAGE',
+        sealCondition: 'INTACT',
+        scannedAt: DateTime.now(),
+      );
+      expect(unknownLog.scanStageLabel, 'Cập nhật trạng thái tem');
+
+      final cert = InspectionSealVerification(
+        tamperSealId: 'SL-SEAL-9999999999999999',
+        productTitle: 'Máy lạnh',
+        conditionScore: 95,
+        conditionGrade: 'LIKE_NEW',
+        inspectionStatus: 'PASSED',
+        currentSealStatus: 'INTACT',
+        isOfficialSecondLifeSeal: true,
+      );
+      expect(cert.conditionGradeLabel, 'Như mới');
+      expect(cert.inspectionStatusLabel, 'Đạt chuẩn');
     });
 
     testWidgets('OrdersListScreen and read-only ChecklistExecutionScreen render with zero overflow at 360x800 and 390x844', (

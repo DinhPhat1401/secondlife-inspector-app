@@ -300,8 +300,133 @@ class InspectionOrder {
     return true;
   }
 
+  bool get isWaitingHubReceipt =>
+      isAtCenter &&
+      (status == 'SHIPPING_TO_CENTER' || status == 'CONFIRMED_PENDING_DISPATCH');
+
+  bool get isAtHomeCheckInTooEarly {
+    if (!isAtHome || isCompleted || status == 'INSPECTING') return false;
+    final appointment = appointmentScheduledAt?.toLocal();
+    if (appointment == null) return false;
+    return DateTime.now().isBefore(
+      appointment.subtract(const Duration(minutes: 30)),
+    );
+  }
+
+  bool get isAtHomeCheckInExpired {
+    if (!isAtHome ||
+        isCompleted ||
+        status == 'INSPECTING' ||
+        status == 'CANCELLED' ||
+        status == 'PAYMENT_EXPIRED') {
+      return false;
+    }
+    final appointment = appointmentScheduledAt?.toLocal();
+    if (appointment == null) return false;
+    return DateTime.now().isAfter(
+      appointment.add(const Duration(minutes: 30)),
+    );
+  }
+
+  /// Parses `[Bao bì: ...]` tag written by Web FE or Mobile.
+  String? get parsedPackagingLabel {
+    final raw = note;
+    if (raw == null || raw.isEmpty) return null;
+    final match = RegExp(r'\[Bao bì:\s*([^\]]+)\]', caseSensitive: false)
+        .firstMatch(raw);
+    return match?.group(1)?.trim();
+  }
+
+  String get parsedPackagingCode {
+    final label = (parsedPackagingLabel ?? '').toLowerCase();
+    if (label.contains('rách') ||
+        label.contains('móp') ||
+        label.contains('hư hại') ||
+        label.contains('heavy')) {
+      return 'HEAVY_DAMAGE';
+    }
+    if (label.contains('xước') ||
+        label.contains('hơi') ||
+        label.contains('slight')) {
+      return 'SLIGHT_DAMAGE';
+    }
+    return 'INTACT';
+  }
+
+  /// Parses `[Phụ kiện: ...]` tag written by Web FE or Mobile.
+  String? get parsedAccessoriesNote {
+    final raw = note;
+    if (raw == null || raw.isEmpty) return null;
+    final match = RegExp(r'\[Phụ kiện:\s*([^\]]+)\]', caseSensitive: false)
+        .firstMatch(raw);
+    return match?.group(1)?.trim();
+  }
+
+  /// Parses `[Ngoại quan: ...]` tag written by Mobile/Web FE.
+  String? get parsedExteriorNote {
+    final raw = note;
+    if (raw == null || raw.isEmpty) return null;
+    final match = RegExp(r'\[Ngoại quan:\s*([^\]]+)\]', caseSensitive: false)
+        .firstMatch(raw);
+    return match?.group(1)?.trim();
+  }
+
+  /// Conclusion text stripped of structured metadata tags (`[Bao bì: ...]`, `[Phụ kiện: ...]`, etc.).
+  String get cleanConclusionNote {
+    final raw = note ?? '';
+    if (raw.trim().isEmpty) return '';
+    return raw
+        .replaceAll(RegExp(r'\[Tem:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[Grade:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[Điểm:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[Bao bì:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[Phụ kiện:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[Ngoại quan:\s*[^\]]*\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+  }
+
+  static String packagingLabelForCode(String code) {
+    switch (code.toUpperCase()) {
+      case 'SLIGHT_DAMAGE':
+        return 'Trầy xước nhẹ';
+      case 'HEAVY_DAMAGE':
+        return 'Rách nặng / Móp méo';
+      case 'INTACT':
+      default:
+        return 'Nguyên vẹn 100%';
+    }
+  }
+
+  /// Builds a Web FE-compatible `note` string carrying packaging, accessories,
+  /// exterior notes, and technical conclusion.
+  static String buildStructuredNote({
+    required String packagingCode,
+    String? accessoriesNote,
+    String? exteriorNote,
+    String? conclusionNote,
+  }) {
+    final parts = <String>[
+      '[Bao bì: ${packagingLabelForCode(packagingCode)}]',
+    ];
+    final acc = accessoriesNote?.trim() ?? '';
+    if (acc.isNotEmpty) {
+      parts.add('[Phụ kiện: $acc]');
+    }
+    final ext = exteriorNote?.trim() ?? '';
+    if (ext.isNotEmpty) {
+      parts.add('[Ngoại quan: $ext]');
+    }
+    final base = conclusionNote?.trim() ?? '';
+    if (base.isNotEmpty) {
+      parts.add(base);
+    }
+    return parts.join(' ').trim();
+  }
+
   bool get canStartInspection {
     if (status == 'CONFIRMED_PENDING_DISPATCH') return false;
+    if (isWaitingHubReceipt) return false;
     const validAssignedStatuses = {
       'SCHEDULED',
       'RECEIVED_AT_CENTER',
@@ -310,6 +435,9 @@ class InspectionOrder {
     };
     if (isAtHome) {
       if (appointmentStatus?.toUpperCase() != 'CONFIRMED') {
+        return false;
+      }
+      if (isAtHomeCheckInTooEarly || isAtHomeCheckInExpired) {
         return false;
       }
       if (status == 'DISPATCHED') {
@@ -324,24 +452,75 @@ class InspectionOrder {
   }
 
   String get appointmentShiftLabel {
-    switch (appointmentShift?.toUpperCase()) {
+    final raw = appointmentShift?.trim() ?? '';
+    if (raw.isEmpty) return '';
+    switch (raw.toUpperCase()) {
       case 'MORNING':
         return 'Ca sáng (08:30 - 12:00)';
       case 'AFTERNOON':
         return 'Ca chiều (13:30 - 17:30)';
+      case 'EVENING':
+        return 'Ca tối (18:00 - 21:00)';
+      case 'FULL_DAY':
+        return 'Cả ngày';
       default:
-        return appointmentShift ?? '';
+        return RegExp(r'^[A-Z0-9_]+$').hasMatch(raw) ? 'Linh hoạt' : raw;
     }
   }
 
-  String get statusLabel {
-    switch (status) {
+  String get conditionGradeLabel => formatConditionGrade(conditionGrade);
+
+  static String formatConditionGrade(String? grade) {
+    final raw = grade?.trim() ?? '';
+    if (raw.isEmpty) return 'Chưa phân hạng';
+    switch (raw.toUpperCase()) {
+      case 'LIKE NEW':
+      case 'LIKE_NEW':
+        return 'Như mới';
+      case 'GOOD':
+        return 'Rất đẹp';
+      case 'FAIR':
+        return 'Đã qua sử dụng';
+      case 'POOR':
+        return 'Cần sửa chữa';
+      case 'GRADE_S':
+      case 'S':
+        return 'Hạng S';
+      case 'GRADE_A_PLUS':
+      case 'A+':
+        return 'Hạng A+';
+      case 'GRADE_A':
+      case 'A':
+        return 'Hạng A';
+      case 'GRADE_B':
+      case 'B':
+        return 'Hạng B';
+      case 'GRADE_C':
+      case 'C':
+        return 'Hạng C';
+      case 'GRADE_D':
+      case 'D':
+        return 'Hạng D';
+      default:
+        return RegExp(r'^[A-Z0-9_]+$').hasMatch(raw)
+            ? 'Chưa phân hạng'
+            : raw;
+    }
+  }
+
+  String get statusLabel => formatStatus(status);
+
+  static String formatStatus(String? rawStatus) {
+    final normalized = rawStatus?.trim().toUpperCase() ?? '';
+    switch (normalized) {
       case 'WAITING_SELLER_APPROVAL':
         return 'Chờ người bán duyệt';
       case 'WAITING_BUYER_APPROVAL':
         return 'Chờ người mua xác nhận';
       case 'WAITING_FEE_PAYMENT':
         return 'Chờ ký quỹ phí';
+      case 'PENDING':
+        return 'Đang chờ xử lý';
       case 'PENDING_PAYMENT':
         return 'Chờ thanh toán';
       case 'WAITING_FINAL_PAYMENT':
@@ -357,7 +536,7 @@ class InspectionOrder {
       case 'CONFIRMED_PENDING_DISPATCH':
         return 'Chờ điều phối';
       case 'DISPATCHED':
-        return 'Đã phân công KTV';
+        return 'Đã phân công kỹ thuật viên';
       case 'SCHEDULED':
         return 'Đã lên lịch hẹn';
       case 'SHIPPING_TO_CENTER':
@@ -367,12 +546,18 @@ class InspectionOrder {
       case 'AWAITING_INSPECTION':
       case 'WAITING_INSPECTION':
         return 'Chờ kiểm định';
+      case 'IN_PROGRESS':
+        return 'Đang thực hiện';
       case 'INSPECTING':
         return 'Đang kiểm định';
+      case 'ACTIVE':
+        return 'Đang hoạt động';
       case 'PASSED':
-        return 'Đạt chuẩn (PASSED)';
+        return 'Đạt chuẩn';
       case 'FAILED':
-        return 'Không đạt (FAILED)';
+        return 'Không đạt';
+      case 'REJECTED':
+        return 'Đã từ chối';
       case 'DELIVERING_TO_BUYER':
         return 'Đang giao người mua';
       case 'DELIVERED_TO_BUYER':
@@ -394,7 +579,7 @@ class InspectionOrder {
       case 'EXPIRED':
         return 'Đã hết hạn';
       default:
-        return status;
+        return 'Đang xử lý';
     }
   }
 

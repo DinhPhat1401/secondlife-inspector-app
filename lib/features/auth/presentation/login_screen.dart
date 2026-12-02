@@ -61,6 +61,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       context: context,
       builder: (dialogCtx) {
         return AlertDialog(
+          scrollable: true,
           title: const Text('Cấu hình URL Máy chủ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -74,7 +75,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               TextField(
                 controller: controller,
                 decoration: const InputDecoration(
-                  labelText: 'Base URL',
+                  labelText: 'Địa chỉ máy chủ (URL)',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -224,25 +225,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 children: [
                   Center(
                     child: Container(
-                      width: 80,
-                      height: 80,
+                      width: 96,
+                      height: 96,
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
+                        color: const Color(0xFFFAF8F5),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: AppColors.slate200,
+                          width: 1.2,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
                           ),
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(16),
                         child: Image.asset(
                           'assets/images/logo.png',
-                          width: 80,
-                          height: 80,
-                          fit: BoxFit.cover,
+                          width: 76,
+                          height: 76,
+                          fit: BoxFit.contain,
                           errorBuilder: (_, _, _) => Container(
                             color: AppColors.primary,
                             child: const Icon(
@@ -255,28 +262,77 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_outlined,
+                            size: 14,
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'ĐÃ XÁC THỰC',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: AppColors.primaryDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   const Text(
-                    'SECONDLIFE INSPECTOR',
+                    'SecondLife Kỹ Thuật Viên',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
+                      letterSpacing: 0.3,
                       color: AppColors.slate900,
                     ),
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Trạm Kiểm Định Kỹ Thuật & Cấp Tem Niêm Phong',
+                    'Hệ thống kiểm định kỹ thuật & cấp tem niêm phong',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       color: AppColors.slate500,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: 14),
+                  Center(
+                    child: Container(
+                      width: 48,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(2),
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.secondary],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 28),
 
                   if (auth.errorMessage != null)
                     Container(
@@ -311,7 +367,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     validator: (val) {
                       if (val == null || val.trim().isEmpty) {
-                        return 'Vui lòng nhập email KTV';
+                        return 'Vui lòng nhập email kỹ thuật viên';
                       }
                       return null;
                     },
@@ -380,7 +436,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             children: [
                               Icon(Icons.login_rounded, size: 20),
                               SizedBox(width: 8),
-                              Text('ĐĂNG NHẬP VÀO CA TRỰC', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                              Flexible(
+                                child: Text(
+                                  'ĐĂNG NHẬP VÀO CA TRỰC',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ],
                           ),
                   ),
@@ -393,10 +456,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         _passwordController.text = '123456';
                       },
                       icon: const Icon(Icons.touch_app, size: 18),
-                      label: const Text('Điền mẫu tài khoản KTV thử nghiệm'),
+                      label: const Text(
+                        'Điền mẫu tài khoản kỹ thuật viên thử nghiệm',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13),
+                      ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.slate700,
                         side: const BorderSide(color: AppColors.slate200),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                       ),
                     ),
                   ],
@@ -450,7 +520,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'Bảo mật theo tiêu chuẩn kiểm định SecondLife Hub',
+                            'Bảo mật theo tiêu chuẩn Trung tâm kiểm định SecondLife',
                             style: TextStyle(fontSize: 12, color: AppColors.slate600, fontWeight: FontWeight.w500),
                             textAlign: TextAlign.center,
                           ),

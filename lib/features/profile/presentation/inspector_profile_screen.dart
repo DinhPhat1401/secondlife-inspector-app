@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/error_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../inspection/providers/inspection_provider.dart';
 import '../../inspection/providers/inspector_stats_provider.dart';
 
 class InspectorProfileScreen extends ConsumerWidget {
@@ -15,6 +17,7 @@ class InspectorProfileScreen extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
@@ -381,7 +384,7 @@ class InspectorProfileScreen extends ConsumerWidget {
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Sổ Tay Quy Chuẩn Kiểm Định 2026',
+                    'Sổ Tay Quy Chuẩn Kiểm Định (ISO/IEC 17025)',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -389,28 +392,42 @@ class InspectorProfileScreen extends ConsumerWidget {
             ),
             Divider(height: 22),
             Text(
-              '1. Phân hạng tình trạng thiết bị (Grade)',
+              '1. Phân hạng ngoại quan & Thang điểm kiểm định',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             SizedBox(height: 6),
             Text(
-              '• Hạng A (90–100 điểm): Hoạt động hoàn hảo, ngoại hình như mới, nguyên bản.\n'
-              '• Hạng B (75–89 điểm): Hoạt động tốt, có trầy xước nhẹ theo thời gian sử dụng.\n'
-              '• Hạng C (60–74 điểm): Hoạt động đạt tiêu chuẩn cơ bản, ngoại hình cũ hoặc hao mòn rõ.\n'
-              '• Không đạt (< 60 điểm hoặc lỗi an toàn điện/vận hành): Đánh dấu FAILED và ghi rõ hạng mục lỗi.',
+              '• Hạng S / A+ (Như mới): Như mới, không tì vết, vận hành hoàn hảo.\n'
+              '• Hạng A / B (Rất đẹp): Rất đẹp, có thể trầy xước dăm siêu nhẹ, hoạt động ổn định.\n'
+              '• Hạng C (Đã qua sử dụng): Đã qua sử dụng, cấn móp hoặc trầy xước nhìn thấy rõ nhưng đạt tiêu chuẩn vận hành.\n'
+              '• Quy tắc kết luận: ĐẠT CHUẨN yêu cầu điểm > 75/100 và toàn bộ tiêu chí bắt buộc đều ĐẠT. Điểm ≤ 75/100 hoặc có tiêu chí bắt buộc không đạt phải đánh dấu KHÔNG ĐẠT.',
               style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
             ),
             SizedBox(height: 14),
             Text(
-              '2. Yêu cầu bằng chứng & Tem niêm phong số',
+              '2. 5 Hạng mục đo kiểm kỹ thuật chuẩn Trung tâm kiểm định',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             SizedBox(height: 6),
             Text(
-              '• Đơn tại nhà (AT_HOME): Bắt buộc nhập mã check-in từ Người bán trước khi bắt đầu.\n'
-              '• Mọi hạng mục KHÔNG ĐẠT cần ghi chú nguyên nhân và đính kèm ảnh minh chứng.\n'
-              '• Với đơn ĐẠT tại Hub (AT_CENTER): Bắt buộc sinh/quét mã tem niêm phong số chuẩn trước khi nộp biên bản.\n'
-              '• Sau khi nộp biên bản, dữ liệu kiểm định sẽ được khóa bất biến để phục vụ đối soát Escrow.',
+              '• MODULE-01: An toàn điện & tiếp địa (kiểm tra rò điện vỏ máy, dây nguồn).\n'
+              '• MODULE-02: Máy nén / động cơ & hệ thống làm lạnh / gia nhiệt.\n'
+              '• MODULE-03: Cảm biến nhiệt, rơ-le bảo vệ và ổn định công suất.\n'
+              '• MODULE-04: Bo mạch IC / Inverter, phím bấm và màn hình hiển thị.\n'
+              '• MODULE-05: Đánh giá bao bì, phụ kiện, ngoại quan và niêm phong an toàn.',
+              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
+            ),
+            SizedBox(height: 14),
+            Text(
+              '3. Quy trình Check-in, Bằng chứng & Tem niêm phong',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            SizedBox(height: 6),
+            Text(
+              '• Đơn tại nhà: Cửa sổ check-in mở trong vòng ±30 phút quanh giờ hẹn; bắt buộc nhập mã check-in từ Người bán. Hỗ trợ sinh/quét mã tem niêm phong QR (SHA-256) và đính kèm video.\n'
+              '• Đơn tại Trung tâm: Chỉ bắt đầu kiểm định sau khi Trung tâm kiểm định tiếp nhận kiện hàng; quản lý vận đơn và niêm phong giao khách do Trung tâm điều phối.\n'
+              '• Ảnh bằng chứng: Tối thiểu 1 ảnh và tối đa 10 ảnh (JPG/PNG/WebP, < 5MB/ảnh).\n'
+              '• Bắt buộc xác nhận chữ ký số trước khi nộp. Sau khi nộp, biên bản được khóa bất biến để phục vụ giải ngân.',
               style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
             ),
           ],
@@ -423,12 +440,34 @@ class InspectorProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
     final statsState = ref.watch(inspectorStatsProvider);
+    final inspectionState = ref.watch(inspectionProvider);
     final stats = statsState.stats;
 
+    final orders = inspectionState.orders;
+    final completedOrders = orders.where((o) => o.isCompleted).toList();
+    final passedCount = completedOrders
+        .where((o) => o.status == 'PASSED' || o.status == 'COMPLETED')
+        .length;
+    final activeCount = orders
+        .where(
+          (o) =>
+              !o.isCompleted &&
+              o.status != 'CANCELLED' &&
+              o.status != 'PAYMENT_EXPIRED',
+        )
+        .length;
+    final liveCompletedJobs = stats != null && stats.completedJobs > 0
+        ? stats.completedJobs
+        : (completedOrders.isNotEmpty
+              ? completedOrders.length
+              : auth.completedJobs);
+    final passRateText = completedOrders.isNotEmpty
+        ? '${((passedCount / completedOrders.length) * 100).round()}%'
+        : '--';
 
     final defaultBadge = auth.inspectorId.isNotEmpty
         ? 'INS-${auth.inspectorId.substring(0, auth.inspectorId.length > 8 ? 8 : auth.inspectorId.length).toUpperCase()}'
-        : 'INSPECTOR';
+        : 'KTV';
 
     final badgeCode = stats?.badgeCode.isNotEmpty == true
         ? stats!.badgeCode
@@ -456,7 +495,7 @@ class InspectorProfileScreen extends ConsumerWidget {
         onRefresh: () async {
           await Future.wait([
             ref.read(authProvider.notifier).fetchProfile(),
-            ref.read(inspectorStatsProvider.notifier).refreshAll(),
+            ref.read(inspectionProvider.notifier).fetchOrders(),
           ]);
         },
         child: SingleChildScrollView(
@@ -492,14 +531,29 @@ class InspectorProfileScreen extends ConsumerWidget {
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.amber, width: 2.5),
                           ),
-                          child: const CircleAvatar(
+                          child: CircleAvatar(
                             radius: 32,
                             backgroundColor: Colors.white,
-                            child: Icon(
-                              Icons.engineering,
-                              size: 36,
-                              color: AppColors.primary,
-                            ),
+                            child: auth.avatarUrl != null &&
+                                    auth.avatarUrl!.trim().isNotEmpty
+                                ? ClipOval(
+                                    child: CachedNetworkImage(
+                                      imageUrl: auth.avatarUrl!.trim(),
+                                      width: 64,
+                                      height: 64,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, _, _) => const Icon(
+                                        Icons.engineering,
+                                        size: 36,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.engineering,
+                                    size: 36,
+                                    color: AppColors.primary,
+                                  ),
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -597,36 +651,21 @@ class InspectorProfileScreen extends ConsumerWidget {
                         Expanded(
                           child: _buildProfileStat(
                             'Đơn Đã Xử Lý',
-                            '${stats?.completedJobs ?? auth.completedJobs}',
+                            '$liveCompletedJobs',
                           ),
                         ),
                         Container(height: 32, width: 1, color: Colors.white24),
                         Expanded(
                           child: _buildProfileStat(
-                            'Đánh Giá KTV',
-                            ((stats?.completedJobs ?? auth.completedJobs) > 0 &&
-                                    (stats?.averageRating ?? 0.0) > 0)
-                                ? (stats!.averageRating).toStringAsFixed(1)
-                                : '--',
-                            icon:
-                                ((stats?.completedJobs ?? auth.completedJobs) >
-                                        0 &&
-                                    (stats?.averageRating ?? 0.0) > 0)
-                                ? const Icon(
-                                    Icons.star_rounded,
-                                    size: 16,
-                                    color: Colors.amber,
-                                  )
-                                : null,
+                            'Tỷ Lệ Đạt',
+                            passRateText,
                           ),
                         ),
                         Container(height: 32, width: 1, color: Colors.white24),
                         Expanded(
                           child: _buildProfileStat(
-                            'Đúng Hẹn',
-                            ((stats?.completedJobs ?? auth.completedJobs) > 0)
-                                ? '${(stats?.onTimeRate ?? 0.0).toStringAsFixed(1)}%'
-                                : '--',
+                            'Đang Xử Lý',
+                            '$activeCount',
                           ),
                         ),
                       ],
@@ -849,28 +888,38 @@ class InspectorProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildProfileStat(String label, String value, {Widget? icon}) {
-    return Column(
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
               ),
-            ),
-            if (icon != null) ...[const SizedBox(width: 4), icon],
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white70, fontSize: 11),
-        ),
-      ],
+              if (icon != null) ...[const SizedBox(width: 4), icon],
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
+        ],
+      ),
     );
   }
 }

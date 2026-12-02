@@ -790,7 +790,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
             cleanLocation ??
             (currentLat != null
                 ? 'Tọa độ GPS ($currentLat, $currentLng)'
-                : 'Vị trí hiện tại KTV'),
+                : 'Vị trí hiện tại kỹ thuật viên'),
         'note': ?cleanNote,
         if (currentLat != null) ...{
           'latitude': currentLat,
