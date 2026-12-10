@@ -144,7 +144,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ],
         );
       },
-    );
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        controller.dispose();
+      });
+    });
   }
 
   Future<PolicyVersionModel?> _prefetchPolicy({bool forceRefresh = false}) async {

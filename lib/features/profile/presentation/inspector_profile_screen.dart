@@ -467,7 +467,7 @@ class InspectorProfileScreen extends ConsumerWidget {
 
     final defaultBadge = auth.inspectorId.isNotEmpty
         ? 'INS-${auth.inspectorId.substring(0, auth.inspectorId.length > 8 ? 8 : auth.inspectorId.length).toUpperCase()}'
-        : 'KTV';
+        : 'Kỹ thuật viên';
 
     final badgeCode = stats?.badgeCode.isNotEmpty == true
         ? stats!.badgeCode

@@ -1,4 +1,6 @@
-﻿class ChecklistItem {
+import 'dart:convert';
+
+class ChecklistItem {
   final String id;
   final String itemTitle;
   final String criteriaDescription;
@@ -61,5 +63,44 @@
           ? null
           : (photoProofUrl ?? this.photoProofUrl),
     );
+  }
+
+  static List<ChecklistItem> parseStoredResults(String? rawJson) {
+    if (rawJson == null || rawJson.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(rawJson);
+      List<dynamic> rawList = const [];
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map && decoded['items'] is List) {
+        rawList = decoded['items'] as List;
+      } else if (decoded is Map && decoded['checklistResults'] is List) {
+        rawList = decoded['checklistResults'] as List;
+      }
+      var index = 1;
+      return rawList.whereType<Map>().map((entry) {
+        final map = Map<String, dynamic>.from(entry);
+        final currentIdx = index++;
+        return ChecklistItem(
+          id: (map['itemId'] ?? map['id'] ?? 'stored-$currentIdx').toString(),
+          itemTitle: (map['itemTitle'] ?? map['title'] ?? 'Tiêu chí #$currentIdx')
+              .toString(),
+          criteriaDescription:
+              (map['criteriaDescription'] ?? map['description'] ?? '')
+                  .toString(),
+          mandatory: map['mandatory'] == true,
+          orderIndex: map['orderIndex'] is int
+              ? map['orderIndex'] as int
+              : currentIdx,
+          passed: map['passed'] is bool
+              ? map['passed'] as bool
+              : (map['isPassed'] is bool ? map['isPassed'] as bool : null),
+          inspectorNote: (map['inspectorNote'] ?? map['note'] ?? '').toString(),
+          photoProofUrl: map['photoProofUrl']?.toString(),
+        );
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
   }
 }

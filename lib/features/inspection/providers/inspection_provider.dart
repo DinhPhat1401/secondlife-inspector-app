@@ -73,6 +73,7 @@ class InspectionState {
       list = list
           .where(
             (o) =>
+                matchesInspectionOrderLookup(o, searchQuery) ||
                 o.postTitle.toLowerCase().contains(query) ||
                 o.sellerName.toLowerCase().contains(query) ||
                 o.buyerName.toLowerCase().contains(query) ||
@@ -80,13 +81,8 @@ class InspectionState {
                     o.sellerPhone!.toLowerCase().contains(query)) ||
                 (o.buyerPhone != null &&
                     o.buyerPhone!.toLowerCase().contains(query)) ||
-                o.id.toLowerCase().contains(query) ||
                 (o.sellerAddress != null &&
-                    o.sellerAddress!.toLowerCase().contains(query)) ||
-                (o.tamperSealId != null &&
-                    o.tamperSealId!.toLowerCase().contains(query)) ||
-                (o.barcode != null &&
-                    o.barcode!.toLowerCase().contains(query)),
+                    o.sellerAddress!.toLowerCase().contains(query)),
           )
           .toList();
     }
@@ -552,6 +548,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
   }) async {
     state = state.copyWith(isSubmitting: true, errorMessage: null);
     final checklistDto = state.currentChecklist
+        .where((e) => e.passed != null)
         .map((e) => e.toResultJson())
         .toList();
 
@@ -643,7 +640,13 @@ class InspectionNotifier extends Notifier<InspectionState> {
       );
       final latest = await fetchOrderDetail(orderId);
       if (!ref.mounted) return false;
-      if (latest != null && (latest.status == status || latest.isCompleted)) {
+      final matchesSubmittedOutcome =
+          latest != null &&
+          (latest.status.toUpperCase() == status.toUpperCase() ||
+              (status.toUpperCase() == 'PASSED' &&
+                  latest.isPreListing &&
+                  latest.status.toUpperCase() == 'COMPLETED'));
+      if (matchesSubmittedOutcome) {
         state = state.copyWith(isSubmitting: false, errorMessage: null);
         try {
           ref.read(inspectorStatsProvider.notifier).refreshAll();
@@ -707,8 +710,7 @@ class InspectionNotifier extends Notifier<InspectionState> {
     final targetOrder = state.selectedOrder?.id == orderId
         ? state.selectedOrder
         : state.orders.where((o) => o.id == orderId).firstOrNull;
-    if (state.selectedOrder?.isAtCenter == true ||
-        targetOrder?.isAtCenter == true) {
+    if (targetOrder?.isAtCenter == true) {
       return null;
     }
 

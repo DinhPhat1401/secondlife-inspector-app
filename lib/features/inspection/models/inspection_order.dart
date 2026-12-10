@@ -1,5 +1,100 @@
 import 'dart:convert';
 
+class InspectionShippingLeg {
+  final String? trackingNumber;
+  final String? orderCode;
+  final String? legType;
+  final String? status;
+
+  const InspectionShippingLeg({
+    this.trackingNumber,
+    this.orderCode,
+    this.legType,
+    this.status,
+  });
+
+  factory InspectionShippingLeg.fromJson(Map<String, dynamic> json) {
+    return InspectionShippingLeg(
+      trackingNumber: json['trackingNumber']?.toString(),
+      orderCode: json['orderCode']?.toString(),
+      legType: json['legType']?.toString(),
+      status: json['status']?.toString(),
+    );
+  }
+}
+
+/// Normalizes a QR / barcode / manual quick-lookup query by trimming,
+/// lowercasing, and repeatedly stripping known order/ticket prefixes.
+String normalizeInspectionLookupCode(String raw) {
+  var value = raw.trim().toLowerCase();
+  const prefixes = [
+    'sl-insp-',
+    'inspection-',
+    'insp-',
+    'order-',
+    'sl-athome-',
+    'athome-',
+    '#',
+  ];
+  var changed = true;
+  while (changed && value.isNotEmpty) {
+    changed = false;
+    for (final prefix in prefixes) {
+      if (value.startsWith(prefix)) {
+        value = value.substring(prefix.length).trimLeft();
+        changed = true;
+        break;
+      }
+    }
+  }
+  return value;
+}
+
+/// Matches a raw QR/barcode/manual query against an [InspectionOrder] across
+/// order ID, barcode, tamper seal, `SL-ATHOME-<id>`, postId, and shipping leg
+/// tracking/order codes.
+bool matchesInspectionOrderLookup(InspectionOrder order, String rawQuery) {
+  final rawLower = rawQuery.trim().toLowerCase();
+  final normalizedQuery = normalizeInspectionLookupCode(rawQuery);
+  if (rawLower.isEmpty && normalizedQuery.isEmpty) {
+    return false;
+  }
+
+  final trimmedId = order.id.trim();
+  final shortId = trimmedId.length > 8 ? trimmedId.substring(0, 8) : trimmedId;
+
+  final candidates = <String?>[
+    trimmedId,
+    if (trimmedId.isNotEmpty) 'SL-ATHOME-$trimmedId',
+    if (shortId.isNotEmpty) 'SL-ATHOME-$shortId',
+    order.barcode,
+    order.tamperSealId,
+    order.homeCheckInCode,
+    order.postId,
+    for (final leg in order.shippingLegs) ...[
+      leg.trackingNumber,
+      leg.orderCode,
+    ],
+  ];
+
+  for (final candidate in candidates) {
+    if (candidate == null || candidate.trim().isEmpty) continue;
+    final candidateLower = candidate.trim().toLowerCase();
+    final candidateNorm = normalizeInspectionLookupCode(candidate);
+
+    if (rawLower.isNotEmpty && candidateLower.contains(rawLower)) {
+      return true;
+    }
+    if (normalizedQuery.isNotEmpty &&
+        (candidateLower.contains(normalizedQuery) ||
+            (candidateNorm.isNotEmpty &&
+                candidateNorm.contains(normalizedQuery)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 class InspectionOrder {
   final String id;
   final String? postId;
@@ -40,9 +135,11 @@ class InspectionOrder {
   final double travelFee;
   final double shippingFee;
   final double? returnShippingReserveFee;
+  final double? returnTopUpCollected;
   final double? buyerFeeShare;
   final double? sellerFeeShare;
   final double? buyerCommitmentDeposit;
+  final List<InspectionShippingLeg> shippingLegs;
 
   final DateTime? feeSettledAt;
   final DateTime? finalPaymentDeadline;
@@ -108,9 +205,11 @@ class InspectionOrder {
     this.travelFee = 0.0,
     this.shippingFee = 0.0,
     this.returnShippingReserveFee,
+    this.returnTopUpCollected,
     this.buyerFeeShare,
     this.sellerFeeShare,
     this.buyerCommitmentDeposit,
+    this.shippingLegs = const [],
     this.feeSettledAt,
     this.finalPaymentDeadline,
     this.finalPaymentPaidAt,
@@ -204,6 +303,17 @@ class InspectionOrder {
       }
     }
 
+    final parsedShippingLegs = (json['shippingLegs'] is List)
+        ? (json['shippingLegs'] as List)
+              .whereType<Map>()
+              .map(
+                (e) => InspectionShippingLeg.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <InspectionShippingLeg>[];
+
     final double parsedLat = _parseDouble(json['latitude'], 0.0);
     final double parsedLng = _parseDouble(json['longitude'], 0.0);
 
@@ -243,9 +353,11 @@ class InspectionOrder {
       travelFee: _parseDouble(json['travelFee'], 0.0),
       shippingFee: _parseDouble(json['shippingFee'], 0.0),
       returnShippingReserveFee: _parseNullableDouble(json['returnShippingReserveFee']),
+      returnTopUpCollected: _parseNullableDouble(json['returnTopUpCollected']),
       buyerFeeShare: _parseNullableDouble(json['buyerFeeShare']),
       sellerFeeShare: _parseNullableDouble(json['sellerFeeShare']),
       buyerCommitmentDeposit: _parseNullableDouble(json['buyerCommitmentDeposit']),
+      shippingLegs: parsedShippingLegs,
       feeSettledAt: _parseDate(json['feeSettledAt']),
       finalPaymentDeadline: _parseDate(json['finalPaymentDeadline']),
       finalPaymentPaidAt: _parseDate(json['finalPaymentPaidAt']),
@@ -294,7 +406,9 @@ class InspectionOrder {
       'WAITING_INSPECTION',
     };
     if (!readyStatuses.contains(status)) return false;
-    if (isAtHome && appointmentStatus?.toUpperCase() != 'CONFIRMED') {
+    if (isAtHome &&
+        (appointmentStatus?.toUpperCase() != 'CONFIRMED' ||
+            isAtHomeCheckInExpired)) {
       return false;
     }
     return true;
@@ -305,7 +419,14 @@ class InspectionOrder {
       (status == 'SHIPPING_TO_CENTER' || status == 'CONFIRMED_PENDING_DISPATCH');
 
   bool get isAtHomeCheckInTooEarly {
-    if (!isAtHome || isCompleted || status == 'INSPECTING') return false;
+    if (!isAtHome ||
+        isCompleted ||
+        homeCheckedInAt != null ||
+        status == 'INSPECTING' ||
+        status == 'CANCELLED' ||
+        status == 'PAYMENT_EXPIRED') {
+      return false;
+    }
     final appointment = appointmentScheduledAt?.toLocal();
     if (appointment == null) return false;
     return DateTime.now().isBefore(
@@ -316,6 +437,7 @@ class InspectionOrder {
   bool get isAtHomeCheckInExpired {
     if (!isAtHome ||
         isCompleted ||
+        homeCheckedInAt != null ||
         status == 'INSPECTING' ||
         status == 'CANCELLED' ||
         status == 'PAYMENT_EXPIRED') {
@@ -427,12 +549,14 @@ class InspectionOrder {
   bool get canStartInspection {
     if (status == 'CONFIRMED_PENDING_DISPATCH') return false;
     if (isWaitingHubReceipt) return false;
-    const validAssignedStatuses = {
+    const validStartStatuses = {
+      'DISPATCHED',
       'SCHEDULED',
       'RECEIVED_AT_CENTER',
       'AWAITING_INSPECTION',
       'WAITING_INSPECTION',
     };
+    if (!validStartStatuses.contains(status)) return false;
     if (isAtHome) {
       if (appointmentStatus?.toUpperCase() != 'CONFIRMED') {
         return false;
@@ -440,15 +564,8 @@ class InspectionOrder {
       if (isAtHomeCheckInTooEarly || isAtHomeCheckInExpired) {
         return false;
       }
-      if (status == 'DISPATCHED') {
-        return inspectorConfirmed;
-      }
-      return validAssignedStatuses.contains(status);
     }
-    if (status == 'DISPATCHED') {
-      return inspectorConfirmed;
-    }
-    return validAssignedStatuses.contains(status);
+    return inspectorConfirmed;
   }
 
   String get appointmentShiftLabel {
@@ -456,9 +573,9 @@ class InspectionOrder {
     if (raw.isEmpty) return '';
     switch (raw.toUpperCase()) {
       case 'MORNING':
-        return 'Ca sáng (08:30 - 12:00)';
+        return 'Ca sáng (08:00 - 11:59)';
       case 'AFTERNOON':
-        return 'Ca chiều (13:30 - 17:30)';
+        return 'Ca chiều (13:00 - 16:59)';
       case 'EVENING':
         return 'Ca tối (18:00 - 21:00)';
       case 'FULL_DAY':
@@ -617,9 +734,11 @@ class InspectionOrder {
     double? travelFee,
     double? shippingFee,
     double? returnShippingReserveFee,
+    double? returnTopUpCollected,
     double? buyerFeeShare,
     double? sellerFeeShare,
     double? buyerCommitmentDeposit,
+    List<InspectionShippingLeg>? shippingLegs,
     DateTime? feeSettledAt,
     DateTime? finalPaymentDeadline,
     DateTime? finalPaymentPaidAt,
@@ -680,9 +799,11 @@ class InspectionOrder {
       travelFee: travelFee ?? this.travelFee,
       shippingFee: shippingFee ?? this.shippingFee,
       returnShippingReserveFee: returnShippingReserveFee ?? this.returnShippingReserveFee,
+      returnTopUpCollected: returnTopUpCollected ?? this.returnTopUpCollected,
       buyerFeeShare: buyerFeeShare ?? this.buyerFeeShare,
       sellerFeeShare: sellerFeeShare ?? this.sellerFeeShare,
       buyerCommitmentDeposit: buyerCommitmentDeposit ?? this.buyerCommitmentDeposit,
+      shippingLegs: shippingLegs ?? this.shippingLegs,
       feeSettledAt: feeSettledAt ?? this.feeSettledAt,
       finalPaymentDeadline: finalPaymentDeadline ?? this.finalPaymentDeadline,
       finalPaymentPaidAt: finalPaymentPaidAt ?? this.finalPaymentPaidAt,

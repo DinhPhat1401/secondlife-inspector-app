@@ -26,13 +26,6 @@ class _InspectorShellScreenState extends ConsumerState<InspectorShellScreen>
   StreamSubscription<void>? _policyRequiredSub;
   bool _consentDialogOpen = false;
 
-  final List<Widget> _screens = const [
-    OrdersListScreen(),
-    MapRouteScreen(),
-    SealScannerScreen(),
-    InspectorProfileScreen(),
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -99,7 +92,15 @@ class _InspectorShellScreenState extends ConsumerState<InspectorShellScreen>
     });
 
     return ResponsiveNavigationScaffold(
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          const OrdersListScreen(),
+          const MapRouteScreen(),
+          SealScannerScreen(isActive: _currentIndex == 2),
+          const InspectorProfileScreen(),
+        ],
+      ),
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.assignment_outlined),

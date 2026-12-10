@@ -4,14 +4,18 @@ import 'package:secondlife_app_inspector/features/inspection/models/checklist_it
 import 'package:secondlife_app_inspector/features/inspection/models/inspection_order.dart';
 
 void main() {
-  ChecklistItem criterion({bool? passed, bool mandatory = true}) =>
-      ChecklistItem(
-        id: 'criterion-1',
-        itemTitle: 'Nguồn điện',
-        criteriaDescription: 'Kiểm tra nguồn điện',
-        mandatory: mandatory,
-        passed: passed,
-      );
+  ChecklistItem criterion({
+    bool? passed,
+    bool mandatory = true,
+    String inspectorNote = '',
+  }) => ChecklistItem(
+    id: 'criterion-1',
+    itemTitle: 'Nguồn điện',
+    criteriaDescription: 'Kiểm tra nguồn điện',
+    mandatory: mandatory,
+    passed: passed,
+    inspectorNote: inspectorNote,
+  );
 
   String? validate({
     required String outcome,
@@ -44,7 +48,12 @@ void main() {
         validate(
           outcome: 'PASSED',
           score: 76,
-          checklist: [criterion(passed: false)],
+          checklist: [
+            criterion(
+              passed: false,
+              inspectorNote: 'Nguồn điện không ổn định, tự ngắt',
+            ),
+          ],
         ),
         contains('có tiêu chí bắt buộc không đạt'),
       );
@@ -100,7 +109,12 @@ void main() {
         validate(
           outcome: 'FAILED',
           score: 50,
-          checklist: [criterion(passed: false)],
+          checklist: [
+            criterion(
+              passed: false,
+              inspectorNote: 'Nguồn điện chập chờn không lên nguồn',
+            ),
+          ],
         ),
         isNull,
       );
@@ -119,6 +133,7 @@ void main() {
             criteriaDescription: 'Không rò điện',
             mandatory: true,
             passed: false,
+            inspectorNote: 'Phát hiện rò điện ở vỏ máy khi đo',
           ),
         ],
         evidencePhotoCount: 0,
@@ -173,12 +188,27 @@ void main() {
       expect(tooEarlyOrder.canStartInspection, isFalse);
     });
 
-    test('canStartInspection is allowed within +-30m at-home check-in window', () {
+    test('canStartInspection requires inspectorConfirmed for SCHEDULED within +-30m window', () {
+      final unconfirmedOrder = InspectionOrder.fromJson({
+        'id': 'ins-window-unconfirmed',
+        'postTitle': 'Máy giặt Electrolux',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'inspectorConfirmed': false,
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': DateTime.now()
+            .add(const Duration(minutes: 10))
+            .toIso8601String(),
+      });
+
+      expect(unconfirmedOrder.canStartInspection, isFalse);
+
       final inWindowOrder = InspectionOrder.fromJson({
         'id': 'ins-window-1',
         'postTitle': 'Máy giặt Electrolux',
         'orderType': 'AT_HOME',
         'status': 'SCHEDULED',
+        'inspectorConfirmed': true,
         'appointmentStatus': 'CONFIRMED',
         'appointmentScheduledAt': DateTime.now()
             .add(const Duration(minutes: 10))
@@ -188,6 +218,130 @@ void main() {
       expect(inWindowOrder.isAtHomeCheckInTooEarly, isFalse);
       expect(inWindowOrder.isAtHomeCheckInExpired, isFalse);
       expect(inWindowOrder.canStartInspection, isTrue);
+    });
+
+    test('isAtHomeCheckInTooEarly is false for CANCELLED and PAYMENT_EXPIRED orders', () {
+      final futureTime = DateTime.now()
+          .add(const Duration(hours: 3))
+          .toIso8601String();
+      final cancelledOrder = InspectionOrder.fromJson({
+        'id': 'ins-cancelled-1',
+        'postTitle': 'Tủ lạnh Panasonic',
+        'orderType': 'AT_HOME',
+        'status': 'CANCELLED',
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': futureTime,
+      });
+      final expiredPaymentOrder = InspectionOrder.fromJson({
+        'id': 'ins-pay-expired-1',
+        'postTitle': 'Tủ lạnh Panasonic',
+        'orderType': 'AT_HOME',
+        'status': 'PAYMENT_EXPIRED',
+        'appointmentStatus': 'CONFIRMED',
+        'appointmentScheduledAt': futureTime,
+      });
+
+      expect(cancelledOrder.isAtHomeCheckInTooEarly, isFalse);
+      expect(expiredPaymentOrder.isAtHomeCheckInTooEarly, isFalse);
+    });
+
+    test('appointmentShiftLabel and lookup normalization match Web FE', () {
+      final morningOrder = InspectionOrder.fromJson({
+        'id': 'ins-shift-1',
+        'postTitle': 'Máy lọc không khí',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'appointmentShift': 'MORNING',
+      });
+      final afternoonOrder = InspectionOrder.fromJson({
+        'id': 'ins-shift-2',
+        'postTitle': 'Máy lọc không khí',
+        'orderType': 'AT_HOME',
+        'status': 'SCHEDULED',
+        'appointmentShift': 'AFTERNOON',
+      });
+
+      expect(morningOrder.appointmentShiftLabel, 'Ca sáng (08:00 - 11:59)');
+      expect(afternoonOrder.appointmentShiftLabel, 'Ca chiều (13:00 - 16:59)');
+      expect(normalizeInspectionLookupCode('INSP-2026-AB12'), '2026-ab12');
+    });
+  });
+
+  group('InspectionReportValidation Auto Score & Evidence Parity', () {
+    test('calculateScoreSummary computes ratio and caps at 75 on mandatory fail', () {
+      final allPass = InspectionReportValidation.calculateScoreSummary([
+        ChecklistItem(
+          id: '1',
+          itemTitle: 'Nguồn điện',
+          criteriaDescription: '',
+          mandatory: true,
+          passed: true,
+        ),
+        ChecklistItem(
+          id: '2',
+          itemTitle: 'Ngoại quan',
+          criteriaDescription: '',
+          mandatory: false,
+          passed: true,
+        ),
+      ]);
+      expect(allPass.suggestedScore, 100);
+      expect(allPass.canPass, isTrue);
+      expect(allPass.recommendedOutcome, 'PASSED');
+
+      final mandatoryFail = InspectionReportValidation.calculateScoreSummary([
+        ChecklistItem(
+          id: '1',
+          itemTitle: 'Nguồn điện',
+          criteriaDescription: '',
+          mandatory: true,
+          passed: false,
+        ),
+        ChecklistItem(
+          id: '2',
+          itemTitle: 'Mục 2',
+          criteriaDescription: '',
+          mandatory: false,
+          passed: true,
+        ),
+        ChecklistItem(
+          id: '3',
+          itemTitle: 'Mục 3',
+          criteriaDescription: '',
+          mandatory: false,
+          passed: true,
+        ),
+        ChecklistItem(
+          id: '4',
+          itemTitle: 'Mục 4',
+          criteriaDescription: '',
+          mandatory: false,
+          passed: true,
+        ),
+        ChecklistItem(
+          id: '5',
+          itemTitle: 'Mục 5',
+          criteriaDescription: '',
+          mandatory: false,
+          passed: true,
+        ),
+      ]);
+      expect(mandatoryFail.rawPercent, 80);
+      expect(mandatoryFail.hasFailedMandatory, isTrue);
+      expect(mandatoryFail.suggestedScore, 75);
+      expect(mandatoryFail.canPass, isFalse);
+      expect(mandatoryFail.recommendedOutcome, 'FAILED');
+    });
+
+    test('evidence photo size limit matches BE 5,000,000 bytes and parses stored checklist JSON', () {
+      expect(InspectionReportValidation.maximumEvidencePhotoBytes, 5000000);
+      final parsed = ChecklistItem.parseStoredResults(
+        '[{"itemId":"c1","itemTitle":"An toàn điện","passed":true,"inspectorNote":"Ổn định"}]',
+      );
+      expect(parsed.length, 1);
+      expect(parsed.first.itemTitle, 'An toàn điện');
+      expect(parsed.first.passed, isTrue);
+      expect(parsed.first.inspectorNote, 'Ổn định');
     });
   });
 }

@@ -256,6 +256,15 @@ class AuthNotifier extends Notifier<AuthState> {
           inspectorId: user['id']?.toString() ?? state.inspectorId,
           inspectorName:
               user['fullName'] ?? user['name'] ?? state.inspectorName,
+          badgeCode: user['badgeCode']?.toString() ?? state.badgeCode,
+          stationHubId: user['stationHubId']?.toString() ?? state.stationHubId,
+          stationHubName:
+              user['stationHubName']?.toString() ?? state.stationHubName,
+          certificationTitle:
+              user['certificationTitle']?.toString() ??
+              state.certificationTitle,
+          phone: user['phone']?.toString() ?? state.phone,
+          avatarUrl: user['avatarUrl']?.toString() ?? state.avatarUrl,
         );
         return;
       }

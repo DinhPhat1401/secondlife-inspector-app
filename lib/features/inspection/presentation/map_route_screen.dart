@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/network/error_handler.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/inspection_order.dart';
@@ -92,7 +93,14 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))),
+          SnackBar(
+            content: Text(
+              AppException.messageFromError(
+                error,
+                fallback: 'Không thể xác định vị trí hiện tại. Vui lòng thử lại.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -281,8 +289,11 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, size: 18),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
                             onPressed: () => setState(() => _selectedOrderOnMap = null),
                           ),
                         ],

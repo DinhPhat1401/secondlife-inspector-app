@@ -618,30 +618,34 @@ class _PolicyReacceptanceDialogState
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    OutlinedButton.icon(
-                      onPressed:
-                          (_loggingOut || consent.isSubmitting) ? null : _handleLogout,
-                      icon: const Icon(
-                        Icons.logout_rounded,
-                        size: 16,
-                        color: AppColors.failRed,
-                      ),
-                      label: const Text(
-                        'Đăng xuất',
-                        style: TextStyle(
-                          fontSize: 12.5,
+                    Flexible(
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            (_loggingOut || consent.isSubmitting) ? null : _handleLogout,
+                        icon: const Icon(
+                          Icons.logout_rounded,
+                          size: 16,
                           color: AppColors.failRed,
                         ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.failRed),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
+                        label: const Text(
+                          'Đăng xuất',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.failRed,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: AppColors.failRed),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: canConfirm

@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/network/error_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../domain/inspection_report_validation.dart';
 import '../models/checklist_item.dart';
@@ -22,11 +22,11 @@ class ChecklistExecutionScreen extends ConsumerStatefulWidget {
 
 class _ChecklistExecutionScreenState
     extends ConsumerState<ChecklistExecutionScreen> {
-  static const int _maxPhotoBytes = 5 * 1024 * 1024;
+  static const int _maxPhotoBytes =
+      InspectionReportValidation.maximumEvidencePhotoBytes;
   static const Set<String> _allowedExtensions = {'jpg', 'jpeg', 'png', 'webp'};
 
   InspectionOrder? _order;
-  double _conditionScore = 0;
   String _conditionGrade = 'Like New';
   String _packagingStatus = 'INTACT';
   final _accessoriesController = TextEditingController();
@@ -80,9 +80,6 @@ class _ChecklistExecutionScreenState
       } else if (order.note != null && order.note!.isNotEmpty) {
         _overallNoteController.text = order.note!;
       }
-      if (order.conditionScore != null) {
-        _conditionScore = order.conditionScore!.toDouble().clamp(0, 100);
-      }
       if (order.conditionGrade != null && order.conditionGrade!.isNotEmpty) {
         _conditionGrade = order.conditionGrade!;
       }
@@ -112,43 +109,6 @@ class _ChecklistExecutionScreenState
     final ctrl = TextEditingController(text: item.inspectorNote);
     _itemNoteControllers[item.id] = ctrl;
     return ctrl;
-  }
-
-  List<ChecklistItem> _parseStoredChecklistResults(String? rawJson) {
-    if (rawJson == null || rawJson.trim().isEmpty) return const [];
-    try {
-      final decoded = jsonDecode(rawJson);
-      List<dynamic> rawList = const [];
-      if (decoded is List) {
-        rawList = decoded;
-      } else if (decoded is Map && decoded['items'] is List) {
-        rawList = decoded['items'] as List;
-      } else if (decoded is Map && decoded['checklistResults'] is List) {
-        rawList = decoded['checklistResults'] as List;
-      }
-      var index = 1;
-      return rawList.whereType<Map>().map((entry) {
-        final map = Map<String, dynamic>.from(entry);
-        final currentIdx = index++;
-        return ChecklistItem(
-          id: (map['itemId'] ?? map['id'] ?? 'stored-$currentIdx').toString(),
-          itemTitle: (map['itemTitle'] ?? map['title'] ?? 'Tiêu chí #$currentIdx')
-              .toString(),
-          criteriaDescription:
-              (map['criteriaDescription'] ?? map['description'] ?? '')
-                  .toString(),
-          mandatory: map['mandatory'] == true,
-          orderIndex: map['orderIndex'] is int
-              ? map['orderIndex'] as int
-              : currentIdx,
-          passed: map['passed'] is bool ? map['passed'] as bool : null,
-          inspectorNote: (map['inspectorNote'] ?? map['note'] ?? '').toString(),
-          photoProofUrl: map['photoProofUrl']?.toString(),
-        );
-      }).toList();
-    } catch (_) {
-      return const [];
-    }
   }
 
   String _shortOrderId(String id) {
@@ -316,8 +276,8 @@ class _ChecklistExecutionScreenState
       final file = File(path);
       final size = await file.length();
       if (size <= 0) return 'Tệp ảnh rỗng, vui lòng chọn ảnh khác.';
-      if (size > _maxPhotoBytes) {
-        return 'Ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhẹ hơn.';
+      if (size >= _maxPhotoBytes) {
+        return 'Ảnh phải nhỏ hơn 5MB (5.000.000 bytes). Vui lòng chọn ảnh nhẹ hơn.';
       }
     } catch (_) {}
     return null;
@@ -397,7 +357,12 @@ class _ChecklistExecutionScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Không thể chọn/chụp ảnh minh chứng: $error'),
+          content: Text(
+            AppException.messageFromError(
+              error,
+              fallback: 'Không thể chọn hoặc chụp ảnh minh chứng lúc này.',
+            ),
+          ),
           backgroundColor: AppColors.failRed,
         ),
       );
@@ -558,7 +523,12 @@ class _ChecklistExecutionScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Không thể chọn/chụp ảnh minh chứng: $error'),
+          content: Text(
+            AppException.messageFromError(
+              error,
+              fallback: 'Không thể chọn hoặc chụp ảnh minh chứng lúc này.',
+            ),
+          ),
           backgroundColor: AppColors.failRed,
         ),
       );
@@ -585,7 +555,15 @@ class _ChecklistExecutionScreenState
     List<ChecklistItem> checklist,
     List<String> evidencePhotos,
   ) {
-    final previewStatus = _conditionScore > 75 ? 'PASSED' : 'FAILED';
+    final scoreSummary = InspectionReportValidation.calculateScoreSummary(
+      checklist,
+    );
+    final previewScore = order.isCompleted
+        ? (order.conditionScore ?? scoreSummary.suggestedScore)
+        : scoreSummary.suggestedScore;
+    final previewStatus = order.isCompleted
+        ? order.status
+        : scoreSummary.recommendedOutcome;
     final previewOrder = InspectionOrder(
       id: order.id,
       postId: order.postId,
@@ -614,7 +592,7 @@ class _ChecklistExecutionScreenState
           ? _sealIdController.text.trim()
           : order.tamperSealId,
       evidencePhotoUrls: evidencePhotos,
-      conditionScore: _conditionScore.toInt(),
+      conditionScore: previewScore,
       conditionGrade: _conditionGrade,
     );
 
@@ -663,14 +641,22 @@ class _ChecklistExecutionScreenState
       ...checklist.map((item) => item.photoProofUrl?.trim() ?? ''),
     }.where((url) => url.isNotEmpty).toList();
 
+    final scoreSummary = InspectionReportValidation.calculateScoreSummary(
+      checklist,
+    );
+    final computedScore = scoreSummary.suggestedScore;
+
     final validationErrors = InspectionReportValidation.validateAll(
       outcome: outcome,
-      conditionScore: _conditionScore,
+      conditionScore: computedScore.toDouble(),
       conditionGrade: _conditionGrade,
       checklist: checklist,
       evidencePhotoCount: combinedEvidencePhotos.length,
       evidenceUploading: _isUploadingEvidence,
       signatureConfirmed: _signatureConfirmed,
+      intakeNote: _accessoriesController.text,
+      exteriorNote: _exteriorNoteController.text,
+      inspectorNote: _overallNoteController.text,
     );
 
     if (validationErrors.isNotEmpty) {
@@ -736,7 +722,7 @@ class _ChecklistExecutionScreenState
             ),
             const SizedBox(height: 6),
             Text(
-              'Điểm đánh giá: ${_conditionScore.toInt()}/100 (${InspectionOrder.formatConditionGrade(_conditionGrade)})',
+              'Điểm đánh giá: $computedScore/100 (${InspectionOrder.formatConditionGrade(_conditionGrade)})',
             ),
             Text('Ảnh minh chứng đính kèm: ${combinedEvidencePhotos.length} ảnh'),
             if (_sealIdController.text.trim().isNotEmpty && order.isAtHome)
@@ -773,7 +759,7 @@ class _ChecklistExecutionScreenState
         .submitInspectionResult(
           orderId: order.id,
           status: outcome,
-          conditionScore: _conditionScore.toInt(),
+          conditionScore: computedScore,
           conditionGrade: _conditionGrade,
           tamperSealId: order.isAtHome ? _sealIdController.text.trim() : null,
           barcode: order.isAtHome ? _barcodeController.text.trim() : null,
@@ -789,15 +775,20 @@ class _ChecklistExecutionScreenState
     if (!mounted) return;
 
     if (success) {
-      final updatedOrder = ref
-          .read(inspectionProvider)
-          .orders
-          .where((o) => o.id == order.id)
-          .firstOrNull;
+      final latestState = ref.read(inspectionProvider);
+      final updatedOrder = latestState.selectedOrder?.id == order.id
+          ? latestState.selectedOrder
+          : latestState.orders.where((o) => o.id == order.id).firstOrNull;
       final finalSealId =
           (updatedOrder?.tamperSealId?.trim().isNotEmpty ?? false)
           ? updatedOrder!.tamperSealId!.trim()
           : (order.isAtHome ? _sealIdController.text.trim() : '');
+
+      if (updatedOrder != null && mounted) {
+        setState(() {
+          _order = updatedOrder;
+        });
+      }
 
       showDialog(
         context: context,
@@ -857,7 +848,7 @@ class _ChecklistExecutionScreenState
                       const SizedBox(height: 4),
                     ],
                     Text(
-                      'Điểm đánh giá: ${_conditionScore.toInt()}/100 (${InspectionOrder.formatConditionGrade(_conditionGrade)})',
+                      'Điểm đánh giá: $computedScore/100 (${InspectionOrder.formatConditionGrade(_conditionGrade)})',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.slate700,
@@ -918,7 +909,7 @@ class _ChecklistExecutionScreenState
     final state = ref.watch(inspectionProvider);
     final isReadOnly = order.isCompleted;
     final storedChecklist = isReadOnly
-        ? _parseStoredChecklistResults(order.checklistResultJson)
+        ? ChecklistItem.parseStoredResults(order.checklistResultJson)
         : const <ChecklistItem>[];
     final checklist = isReadOnly
         ? (storedChecklist.isNotEmpty
@@ -932,6 +923,12 @@ class _ChecklistExecutionScreenState
         !hasChecklist || mandatoryItems.any((item) => item.passed == null);
     final allMandatoryPassed =
         hasChecklist && mandatoryItems.every((item) => item.passed == true);
+    final scoreSummary = InspectionReportValidation.calculateScoreSummary(
+      checklist,
+    );
+    final displayScore = isReadOnly
+        ? (order.conditionScore ?? scoreSummary.suggestedScore)
+        : scoreSummary.suggestedScore;
 
     final allEvidencePhotos = <String>{
       ..._extraEvidencePhotos.map((u) => u.trim()),
@@ -1038,7 +1035,7 @@ class _ChecklistExecutionScreenState
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Điểm: ${order.conditionScore ?? _conditionScore.toInt()}/100 • Hạng: ${InspectionOrder.formatConditionGrade(order.conditionGrade ?? _conditionGrade)}',
+                      'Điểm: $displayScore/100 • Hạng: ${InspectionOrder.formatConditionGrade(order.conditionGrade ?? _conditionGrade)}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -1225,7 +1222,7 @@ class _ChecklistExecutionScreenState
                       children: [
                         const Expanded(
                           child: Text(
-                            'Điểm chất lượng:',
+                            'Điểm chất lượng (tự động tính):',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -1233,26 +1230,49 @@ class _ChecklistExecutionScreenState
                           ),
                         ),
                         Text(
-                          '${_conditionScore.toInt()} / 100',
-                          style: const TextStyle(
+                          '$displayScore / 100',
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
-                            color: AppColors.primary,
+                            color: displayScore > 75 && !scoreSummary.hasFailedMandatory
+                                ? AppColors.passGreen
+                                : AppColors.failRed,
                           ),
                         ),
                       ],
                     ),
-                    Slider(
-                      value: _conditionScore,
-                      min: 0,
-                      max: 100,
-                      divisions: 100,
-                      activeColor: AppColors.primary,
-                      label: '${_conditionScore.toInt()}',
-                      onChanged: isReadOnly
-                          ? null
-                          : (val) => setState(() => _conditionScore = val),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: (displayScore / 100).clamp(0.0, 1.0),
+                        minHeight: 10,
+                        backgroundColor: AppColors.slate200,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          displayScore > 75 && !scoreSummary.hasFailedMandatory
+                              ? AppColors.passGreen
+                              : AppColors.failRed,
+                        ),
+                      ),
                     ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        scoreSummary.evaluatedCount == 0
+                            ? 'Chưa chấm hạng mục nào. Điểm sẽ tự tính theo tỷ lệ hạng mục Đạt.'
+                            : scoreSummary.hasFailedMandatory
+                            ? 'Đạt ${scoreSummary.passedCount}/${scoreSummary.evaluatedCount} hạng mục · Giới hạn tối đa 75 điểm vì có tiêu chí bắt buộc không đạt.'
+                            : 'Đạt ${scoreSummary.passedCount}/${scoreSummary.evaluatedCount} hạng mục · Ngưỡng đạt chuẩn: > 75 điểm và không lỗi tiêu chí bắt buộc.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scoreSummary.hasFailedMandatory
+                              ? AppColors.failRed
+                              : AppColors.slate600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         const Text(
@@ -1410,13 +1430,32 @@ class _ChecklistExecutionScreenState
                     TextField(
                       controller: _accessoriesController,
                       readOnly: isReadOnly,
-                      decoration: const InputDecoration(
+                      maxLength: isReadOnly
+                          ? null
+                          : InspectionReportValidation.intakeNoteMax,
+                      onChanged: isReadOnly
+                          ? null
+                          : (_) => setState(() {
+                              if (_validationErrors.isNotEmpty) {
+                                _validationErrors = [];
+                              }
+                            }),
+                      decoration: InputDecoration(
                         labelText: 'Phụ kiện đi kèm & ghi chú tiếp nhận (tùy chọn)',
                         hintText: 'VD: Đầy đủ dây nguồn, chân đế, phiếu bảo hành...',
-                        prefixIcon: Icon(
+                        prefixIcon: const Icon(
                           Icons.cable_outlined,
                           color: AppColors.slate600,
                         ),
+                        counterText: isReadOnly
+                            ? null
+                            : '${_accessoriesController.text.length}/${InspectionReportValidation.intakeNoteMax}',
+                        errorText:
+                            !isReadOnly &&
+                                _accessoriesController.text.trim().length >
+                                    InspectionReportValidation.intakeNoteMax
+                            ? 'Tối đa ${InspectionReportValidation.intakeNoteMax} ký tự.'
+                            : null,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1424,13 +1463,32 @@ class _ChecklistExecutionScreenState
                       controller: _exteriorNoteController,
                       readOnly: isReadOnly,
                       maxLines: 2,
-                      decoration: const InputDecoration(
+                      maxLength: isReadOnly
+                          ? null
+                          : InspectionReportValidation.exteriorNoteMax,
+                      onChanged: isReadOnly
+                          ? null
+                          : (_) => setState(() {
+                              if (_validationErrors.isNotEmpty) {
+                                _validationErrors = [];
+                              }
+                            }),
+                      decoration: InputDecoration(
                         labelText: 'Mô tả ngoại quan chi tiết (tùy chọn)',
                         hintText: 'Ghi nhận vết xước, cấn móp thực tế nếu có...',
-                        prefixIcon: Icon(
+                        prefixIcon: const Icon(
                           Icons.visibility_outlined,
                           color: AppColors.slate600,
                         ),
+                        counterText: isReadOnly
+                            ? null
+                            : '${_exteriorNoteController.text.length}/${InspectionReportValidation.exteriorNoteMax}',
+                        errorText:
+                            !isReadOnly &&
+                                _exteriorNoteController.text.trim().length >
+                                    InspectionReportValidation.exteriorNoteMax
+                            ? 'Tối đa ${InspectionReportValidation.exteriorNoteMax} ký tự.'
+                            : null,
                       ),
                     ),
                   ],
@@ -1580,12 +1638,31 @@ class _ChecklistExecutionScreenState
                     TextField(
                       controller: _overallNoteController,
                       readOnly: isReadOnly,
-                      decoration: const InputDecoration(
+                      maxLength: isReadOnly
+                          ? null
+                          : InspectionReportValidation.inspectorNoteMax,
+                      onChanged: isReadOnly
+                          ? null
+                          : (_) => setState(() {
+                              if (_validationErrors.isNotEmpty) {
+                                _validationErrors = [];
+                              }
+                            }),
+                      decoration: InputDecoration(
                         labelText: 'Kết luận chuyên môn của Kỹ thuật viên',
-                        prefixIcon: Icon(
+                        prefixIcon: const Icon(
                           Icons.edit_note,
                           color: AppColors.slate600,
                         ),
+                        counterText: isReadOnly
+                            ? null
+                            : '${_overallNoteController.text.length}/${InspectionReportValidation.inspectorNoteMax}',
+                        errorText:
+                            !isReadOnly &&
+                                _overallNoteController.text.trim().length >
+                                    InspectionReportValidation.inspectorNoteMax
+                            ? 'Tối đa ${InspectionReportValidation.inspectorNoteMax} ký tự.'
+                            : null,
                       ),
                       maxLines: 3,
                     ),
@@ -1800,7 +1877,7 @@ class _ChecklistExecutionScreenState
                 const SizedBox(height: 12),
               ],
 
-              // Submit Buttons: PASS or FAIL
+              // Submit Buttons: PASS or FAIL (auto-gated to match Web FE threshold)
               ElevatedButton.icon(
                 onPressed:
                     state.isSubmitting ||
@@ -1808,7 +1885,8 @@ class _ChecklistExecutionScreenState
                         state.checklistError != null ||
                         !hasChecklist ||
                         hasPendingMandatory ||
-                        !allMandatoryPassed
+                        !allMandatoryPassed ||
+                        !scoreSummary.canPass
                     ? null
                     : () => _submit(order, 'PASSED'),
                 icon: const Icon(Icons.verified_outlined),
@@ -1831,7 +1909,8 @@ class _ChecklistExecutionScreenState
                         state.isChecklistLoading ||
                         state.checklistError != null ||
                         !hasChecklist ||
-                        hasPendingMandatory
+                        hasPendingMandatory ||
+                        scoreSummary.canPass
                     ? null
                     : () => _submit(order, 'FAILED'),
                 icon: const Icon(Icons.cancel_outlined),
@@ -2092,13 +2171,28 @@ class _ChecklistExecutionScreenState
               const SizedBox(height: 10),
               TextField(
                 controller: noteCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Ghi chú tiêu chí (không bắt buộc)',
-                  hintText: 'Nhập nhận xét kỹ thuật cho hạng mục này...',
+                maxLength: InspectionReportValidation.checklistNoteMax,
+                decoration: InputDecoration(
+                  labelText: item.passed == false
+                      ? 'Ghi chú lỗi (bắt buộc, tối thiểu ${InspectionReportValidation.checklistNoteMinOnFail} ký tự)'
+                      : 'Ghi chú tiêu chí (tối thiểu ${InspectionReportValidation.checklistNoteMinOnPass} ký tự nếu nhập)',
+                  hintText: item.passed == false
+                      ? 'Mô tả chi tiết lỗi phát hiện (tối thiểu 10 ký tự)...'
+                      : 'Nhập nhận xét kỹ thuật cho hạng mục này...',
                   isDense: true,
+                  counterText:
+                      '${noteCtrl.text.length}/${InspectionReportValidation.checklistNoteMax}',
+                  errorText:
+                      InspectionReportValidation.validateChecklistItemNote(
+                        item,
+                      ),
+                  errorMaxLines: 2,
                 ),
                 style: const TextStyle(fontSize: 12.5),
                 onChanged: (val) {
+                  if (_validationErrors.isNotEmpty) {
+                    setState(() => _validationErrors = []);
+                  }
                   ref
                       .read(inspectionProvider.notifier)
                       .updateChecklistItem(

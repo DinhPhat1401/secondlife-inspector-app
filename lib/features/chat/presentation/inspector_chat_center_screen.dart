@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/error_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 
@@ -356,7 +357,15 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Không thể gửi tin nhắn: $e')),
+          SnackBar(
+            content: Text(
+              AppException.messageFromError(
+                e,
+                fallback: 'Không thể gửi tin nhắn lúc này. Vui lòng thử lại.',
+              ),
+            ),
+            backgroundColor: AppColors.failRed,
+          ),
         );
       }
     } finally {

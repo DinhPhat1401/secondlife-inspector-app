@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/error_handler.dart';
 import '../../../core/theme/app_colors.dart';
 
 class InspectorNotificationsScreen extends StatefulWidget {
@@ -84,7 +85,21 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
           const SnackBar(content: Text('Đã đánh dấu đọc tất cả thông báo')),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppException.messageFromError(
+                e,
+                fallback: 'Không thể cập nhật trạng thái thông báo lúc này.',
+              ),
+            ),
+            backgroundColor: AppColors.failRed,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _markOneAsRead(Map<String, dynamic> item) async {
@@ -260,8 +275,12 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                 final item = filtered[index];
                                 final isRead = (item['isRead'] as bool?) ?? (item['read'] as bool?) ?? false;
                                 final type = _resolveType(item);
-                                final title = (item['title'] ?? 'Thông báo hệ thống').toString();
-                                final message = (item['message'] ?? item['content'] ?? '').toString();
+                                final title = formatVndAmountsInText(
+                                  (item['title'] ?? 'Thông báo hệ thống').toString(),
+                                );
+                                final message = formatVndAmountsInText(
+                                  (item['message'] ?? item['content'] ?? '').toString(),
+                                );
                                 final timeText = _formatTime(item['createdAt'] ?? item['time']);
                                 final orderId = (item['orderId'] ?? item['referenceId'])?.toString();
 
@@ -349,7 +368,9 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
                                                   height: 1.4,
                                                 ),
                                               ),
-                                                if (orderId != null && orderId.isNotEmpty) ...[
+                                                if (_resolveType(item) == 'order' &&
+                                                    orderId != null &&
+                                                    orderId.isNotEmpty) ...[
                                                   const SizedBox(height: 10),
                                                   OutlinedButton.icon(
                                                     onPressed: () {
@@ -401,4 +422,44 @@ class _InspectorNotificationsScreenState extends State<InspectorNotificationsScr
       onSelected: (_) => setState(() => _selectedFilter = value),
     );
   }
+}
+
+final RegExp _vndAmountInTextPattern = RegExp(
+  r'([+-]?)(\d[\d,.]*)(?=\s*(?:VND|VNĐ|vnd|vnđ|đ(?![a-zA-ZÀ-ỹ])))',
+);
+final RegExp _viFormattedIntPattern = RegExp(r'^\d{1,3}(?:\.\d{3})+$');
+final RegExp _viFormattedDecPattern = RegExp(r'^\d{1,3}(?:\.\d{3})+,\d+$');
+final RegExp _rawOrUsNumberPattern = RegExp(r'^\d+(?:,\d{3})*(?:\.\d+)?$');
+final RegExp _thousandsGroupPattern = RegExp(r'\B(?=(\d{3})+(?!\d))');
+
+String formatVndAmountsInText(String text) {
+  if (text.isEmpty) return text;
+  return text.replaceAllMapped(_vndAmountInTextPattern, (match) {
+    final sign = match.group(1) ?? '';
+    final rawNum = match.group(2) ?? '';
+    if (rawNum.isEmpty) return match.group(0) ?? '';
+
+    if (_viFormattedIntPattern.hasMatch(rawNum)) {
+      return '$sign$rawNum';
+    }
+    if (_viFormattedDecPattern.hasMatch(rawNum)) {
+      final parts = rawNum.split(',');
+      final trimmedDec = parts[1].replaceFirst(RegExp(r'0+$'), '');
+      return trimmedDec.isNotEmpty
+          ? '$sign${parts[0]},$trimmedDec'
+          : '$sign${parts[0]}';
+    }
+    if (_rawOrUsNumberPattern.hasMatch(rawNum)) {
+      final cleaned = rawNum.replaceAll(',', '');
+      final parts = cleaned.split('.');
+      final intPart = parts[0];
+      final decPart = parts.length > 1 ? parts[1] : '';
+      final formattedInt = intPart.replaceAll(_thousandsGroupPattern, '.');
+      final trimmedDec = decPart.replaceFirst(RegExp(r'0+$'), '');
+      return trimmedDec.isNotEmpty
+          ? '$sign$formattedInt,$trimmedDec'
+          : '$sign$formattedInt';
+    }
+    return match.group(0) ?? '';
+  });
 }

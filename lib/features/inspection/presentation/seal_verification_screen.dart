@@ -108,22 +108,6 @@ class _SealVerificationScreenState
                     ),
                   ),
                   DropdownMenuItem(
-                    value: 'SELLER_TO_CENTER',
-                    child: Text(
-                      'Chuyển hàng từ Người bán đến Trung tâm kiểm định',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'CENTER_RECEIVE',
-                    child: Text(
-                      'Tiếp nhận kiện hàng tại Trung tâm',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
                     value: 'CARRIER_HANDOVER',
                     child: Text(
                       'Bàn giao tài xế vận chuyển',
@@ -135,14 +119,6 @@ class _SealVerificationScreenState
                     value: 'DELIVERED_BUYER',
                     child: Text(
                       'Đã giao tận tay người mua',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'RETURN_TO_SELLER',
-                    child: Text(
-                      'Hoàn trả kiện hàng về Người bán',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

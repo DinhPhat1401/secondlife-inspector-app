@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
+import '../models/checklist_item.dart';
 import '../models/inspection_order.dart';
 import '../providers/inspection_provider.dart';
 import 'widgets/digital_inspection_certificate_sheet.dart';
@@ -1456,11 +1457,16 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               )
             else if (order.isCompleted) ...[
               ElevatedButton.icon(
-                onPressed: () => DigitalInspectionCertificateSheet.show(
-                  context,
-                  order: order,
-                  checklist: inspectionState.currentChecklist,
-                ),
+                onPressed: () {
+                  final storedChecklist = ChecklistItem.parseStoredResults(
+                    order.checklistResultJson,
+                  );
+                  DigitalInspectionCertificateSheet.show(
+                    context,
+                    order: order,
+                    checklist: storedChecklist,
+                  );
+                },
                 icon: const Icon(Icons.verified_outlined),
                 label: const Text('XEM CHỨNG NHẬN KIỂM ĐỊNH SỐ'),
                 style: ElevatedButton.styleFrom(
@@ -1517,9 +1523,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final trimmed = shift.trim();
     switch (trimmed.toUpperCase()) {
       case 'MORNING':
-        return 'Ca sáng 08:30 - 12:00';
+        return 'Ca sáng 08:00 - 11:59';
       case 'AFTERNOON':
-        return 'Ca chiều 13:30 - 17:30';
+        return 'Ca chiều 13:00 - 16:59';
       case 'EVENING':
         return 'Ca tối 18:00 - 21:00';
       case 'FULL_DAY':

@@ -41,6 +41,12 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
     final maxHeight = MediaQuery.of(context).size.height * 0.88;
     final certCode =
         'REP-${order.id.length > 8 ? order.id.substring(0, 8).toUpperCase() : order.id.toUpperCase()}';
+    final sourceChecklist = checklist.isNotEmpty
+        ? checklist
+        : ChecklistItem.parseStoredResults(order.checklistResultJson);
+    final evaluatedChecklist = sourceChecklist
+        .where((item) => item.passed != null)
+        .toList();
 
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -234,19 +240,18 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (checklist.isNotEmpty) ...[
+                  if (evaluatedChecklist.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     Text(
-                      'Tiêu chí đã kiểm tra (${checklist.length})',
+                      'Tiêu chí đã kiểm tra (${evaluatedChecklist.length})',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13.5,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    ...checklist.map((item) {
+                    ...evaluatedChecklist.map((item) {
                       final isOk = item.passed == true;
-                      final isNg = item.passed == false;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(10),
@@ -260,15 +265,11 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                             Icon(
                               isOk
                                   ? Icons.check_circle_outline
-                                  : (isNg
-                                        ? Icons.cancel_outlined
-                                        : Icons.help_outline),
+                                  : Icons.cancel_outlined,
                               size: 18,
                               color: isOk
                                   ? AppColors.passGreen
-                                  : (isNg
-                                        ? AppColors.failRed
-                                        : AppColors.slate600),
+                                  : AppColors.failRed,
                             ),
                             const SizedBox(width: 8),
                             Expanded(

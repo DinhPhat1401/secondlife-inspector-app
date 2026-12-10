@@ -23,6 +23,7 @@ class OrdersListScreen extends ConsumerStatefulWidget {
 class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
   final currencyFormatter = NumberFormat.currency(locale: 'vi_VN', symbol: '₫');
   final dateFormatter = DateFormat('HH:mm - dd/MM/yyyy');
+  final TextEditingController _searchController = TextEditingController();
   bool _isStatsExpanded = true;
   int _unreadNotifications = 0;
   int _unreadChats = 0;
@@ -39,6 +40,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _notifSub?.cancel();
     _chatSub?.cancel();
     super.dispose();
@@ -302,9 +304,13 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                       ),
                       const SizedBox(height: 10),
                       TextField(
-                        onChanged: (val) => ref
-                            .read(inspectionProvider.notifier)
-                            .setSearchQuery(val),
+                        controller: _searchController,
+                        onChanged: (val) {
+                          setState(() {});
+                          ref
+                              .read(inspectionProvider.notifier)
+                              .setSearchQuery(val);
+                        },
                         decoration: InputDecoration(
                           hintText:
                               'Tìm thiết bị, người bán/mua, SĐT, mã đơn, tem...',
@@ -313,6 +319,22 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                             size: 20,
                             color: AppColors.slate400,
                           ),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear,
+                                    size: 18,
+                                    color: AppColors.slate400,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() {});
+                                    ref
+                                        .read(inspectionProvider.notifier)
+                                        .setSearchQuery('');
+                                  },
+                                )
+                              : null,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 10,
@@ -563,7 +585,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
   ) {
     final defaultBadge = auth.inspectorId.isNotEmpty
         ? 'INS-${_shortOrderId(auth.inspectorId)}'
-        : 'KTV';
+        : 'Kỹ thuật viên';
 
     final badgeCode = (statsBadgeCode != null && statsBadgeCode.isNotEmpty)
         ? statsBadgeCode
@@ -796,10 +818,11 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                   child: _buildKpiTile(
                     icon: Icons.check_circle_outline,
                     iconColor: AppColors.passGreen,
-                    label: 'Nghiệm thu đạt',
-                    value: '$completedCount',
+                    label: 'Tỷ lệ đạt',
+                    value: completedCount > 0 ? '$passRate%' : '—',
+                    unit: '',
                     sublabel: completedCount > 0
-                        ? '$passRate% ($passedCount Đạt • $failedCount Hỏng)'
+                        ? '$passedCount Đạt • $failedCount Lỗi'
                         : 'Chưa có kết quả',
                   ),
                 ),
@@ -817,6 +840,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
     required String label,
     required String value,
     required String sublabel,
+    String unit = 'đơn',
   }) {
     return Container(
       padding: const EdgeInsets.all(10),
@@ -847,7 +871,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            '$value đơn',
+            unit.isEmpty ? value : '$value $unit',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -1485,25 +1509,71 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: () async {
-                          final updated = await ref
-                              .read(inspectionProvider.notifier)
-                              .confirmTask(order.id);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                updated != null
-                                    ? 'Đã xác nhận tiếp nhận đơn và khóa phân công!'
-                                    : (ref.read(inspectionProvider).errorMessage ??
-                                          'Không thể xác nhận đơn lúc này.'),
-                              ),
-                              backgroundColor: updated != null
-                                  ? AppColors.passGreen
-                                  : AppColors.failRed,
-                            ),
-                          );
-                        },
+                        onPressed: ref.watch(inspectionProvider).isSubmitting
+                            ? null
+                            : () async {
+                                final confirmed = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    scrollable: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    title: const Text(
+                                      'Xác nhận tiếp nhận đơn?',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    content: Text(
+                                      'Bạn xác nhận tiếp nhận kiểm định "${order.postTitle}" (#${_shortOrderId(order.id)}) và khóa phân công cho tài khoản của mình?',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        color: AppColors.slate700,
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Hủy'),
+                                      ),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.passGreen,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Xác nhận'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirmed != true || !context.mounted) {
+                                  return;
+                                }
+                                final updated = await ref
+                                    .read(inspectionProvider.notifier)
+                                    .confirmTask(order.id);
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      updated != null
+                                          ? 'Đã xác nhận tiếp nhận đơn và khóa phân công!'
+                                          : (ref
+                                                    .read(inspectionProvider)
+                                                    .errorMessage ??
+                                                'Không thể xác nhận đơn lúc này.'),
+                                    ),
+                                    backgroundColor: updated != null
+                                        ? AppColors.passGreen
+                                        : AppColors.failRed,
+                                  ),
+                                );
+                              },
                         icon: const Icon(Icons.task_alt_rounded, size: 16),
                         label: const Text('Xác nhận đơn'),
                         style: ElevatedButton.styleFrom(
@@ -1556,38 +1626,25 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
 
     final trimmed = code.trim();
     final upper = trimmed.toUpperCase();
-    final query = trimmed.toLowerCase();
+    final normalizedCode = normalizeInspectionLookupCode(trimmed);
     final orders = ref.read(inspectionProvider).orders;
     final matched = orders
-        .where(
-          (o) =>
-              o.id.toLowerCase().contains(query) ||
-              (o.barcode != null && o.barcode!.toLowerCase().contains(query)) ||
-              (o.tamperSealId != null &&
-                  o.tamperSealId!.toLowerCase().contains(query)),
-        )
+        .where((o) => matchesInspectionOrderLookup(o, trimmed))
         .firstOrNull;
 
     if (matched != null) {
-      if (matched.isAtHomeCheckInExpired) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Đơn đã quá hạn check-in · Chờ trung tâm hẹn lại',
-            ),
-            backgroundColor: AppColors.secondary,
-          ),
-        );
-        return;
-      }
       ref.read(inspectionProvider.notifier).selectOrder(matched);
       context.push('/order-detail', extra: matched);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Đã tìm thấy đơn #${_shortOrderId(matched.id)} tương ứng mã $trimmed',
+            matched.isAtHomeCheckInExpired
+                ? 'Đơn #${_shortOrderId(matched.id)} đã quá hạn check-in · Chờ trung tâm hẹn lại'
+                : 'Đã tìm thấy đơn #${_shortOrderId(matched.id)} tương ứng mã $trimmed',
           ),
-          backgroundColor: AppColors.passGreen,
+          backgroundColor: matched.isAtHomeCheckInExpired
+              ? AppColors.secondary
+              : AppColors.passGreen,
         ),
       );
       return;
@@ -1598,30 +1655,24 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
       return;
     }
 
-    // Fallback: query backend directly by UUID/order ID (parity with Web FE searchInspectionOrder)
+    // Fallback: query backend directly by normalized UUID/order ID (parity with Web FE searchInspectionOrder)
+    final lookupId = normalizedCode.isNotEmpty ? normalizedCode : trimmed;
     final remoteOrder = await ref
         .read(inspectionProvider.notifier)
-        .fetchOrderDetail(trimmed);
+        .fetchOrderDetail(lookupId);
     if (!context.mounted) return;
     if (remoteOrder != null) {
-      if (remoteOrder.isAtHomeCheckInExpired) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Đơn đã quá hạn check-in · Chờ trung tâm hẹn lại',
-            ),
-            backgroundColor: AppColors.secondary,
-          ),
-        );
-        return;
-      }
       context.push('/order-detail', extra: remoteOrder);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Đã tải đơn #${_shortOrderId(remoteOrder.id)} từ hệ thống',
+            remoteOrder.isAtHomeCheckInExpired
+                ? 'Đơn #${_shortOrderId(remoteOrder.id)} đã quá hạn check-in · Chờ trung tâm hẹn lại'
+                : 'Đã tải đơn #${_shortOrderId(remoteOrder.id)} từ hệ thống',
           ),
-          backgroundColor: AppColors.passGreen,
+          backgroundColor: remoteOrder.isAtHomeCheckInExpired
+              ? AppColors.secondary
+              : AppColors.passGreen,
         ),
       );
     } else {

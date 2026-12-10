@@ -17,12 +17,7 @@ class AppConfig {
     try {
       final saved = await _storage.read(key: _storageKey);
       if (saved != null && saved.trim().isNotEmpty) {
-        if (saved.contains('127.0.0.1') || saved.contains('10.0.2.2')) {
-          await _storage.delete(key: _storageKey);
-          _customBaseUrl = null;
-        } else {
-          _customBaseUrl = _cleanUrl(saved.trim());
-        }
+        _customBaseUrl = _cleanUrl(saved.trim());
       }
     } catch (_) {}
   }

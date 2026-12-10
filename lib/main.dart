@@ -64,7 +64,7 @@ class SecondLifeInspectorApp extends ConsumerWidget {
         bool needs(String kind) =>
             changes.contains('RESUME') || changes.contains(kind);
         final jobs = <Future<void>>[];
-        if (needs('INSPECTION') || needs('SHIPMENT')) {
+        if (needs('INSPECTION') || needs('SHIPMENT') || needs('ORDER')) {
           if (container.exists(inspectionProvider)) {
             jobs.add(ref.read(inspectionProvider.notifier).refreshAssignedOrders());
           }

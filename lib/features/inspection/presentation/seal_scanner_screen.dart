@@ -5,22 +5,43 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/theme/app_colors.dart';
 
 class SealScannerScreen extends ConsumerStatefulWidget {
-  const SealScannerScreen({super.key});
+  final bool isActive;
+  const SealScannerScreen({super.key, this.isActive = true});
 
   @override
   ConsumerState<SealScannerScreen> createState() => _SealScannerScreenState();
 }
 
 class _SealScannerScreenState extends ConsumerState<SealScannerScreen> {
-  final MobileScannerController _scannerController = MobileScannerController(
-    detectionSpeed: DetectionSpeed.normal,
-    facing: CameraFacing.back,
-    torchEnabled: false,
-  );
+  late final MobileScannerController _scannerController;
   bool _isTorchOn = false;
   bool _isScanned = false;
   final TextEditingController _manualInputController =
       TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scannerController = MobileScannerController(
+      detectionSpeed: DetectionSpeed.normal,
+      facing: CameraFacing.back,
+      torchEnabled: false,
+      autoStart: widget.isActive,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant SealScannerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      if (widget.isActive) {
+        _isScanned = false;
+        _scannerController.start();
+      } else {
+        _scannerController.stop();
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -78,6 +99,7 @@ class _SealScannerScreenState extends ConsumerState<SealScannerScreen> {
   }
 
   void _showManualInputDialog() {
+    _manualInputController.clear();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -172,12 +194,13 @@ class _SealScannerScreenState extends ConsumerState<SealScannerScreen> {
                       const Icon(Icons.camera_alt_outlined, color: Colors.white54, size: 64),
                       const SizedBox(height: 16),
                       const Text(
-                        'Không thể mở camera trên thiết bị giả lập',
+                        'Không thể mở camera trên thiết bị',
+                        textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Bạn có thể nhập trực tiếp mã tem niêm phong để kiểm tra xác thực.',
+                        'Vui lòng cấp quyền truy cập camera hoặc nhập trực tiếp mã tem niêm phong để kiểm tra xác thực.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.white70, fontSize: 13),
                       ),
