@@ -405,7 +405,7 @@ class InspectorProfileScreen extends ConsumerWidget {
             ),
             SizedBox(height: 14),
             Text(
-              '2. 5 Hạng mục đo kiểm kỹ thuật chuẩn Trung tâm kiểm định',
+              '2. Các hạng mục đo kiểm kỹ thuật chuẩn Trung tâm kiểm định',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             SizedBox(height: 6),
