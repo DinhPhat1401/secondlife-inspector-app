@@ -50,6 +50,11 @@ class AppConfig {
     return url;
   }
 
+  static const String defaultProductionUrl =
+      'https://be-secondlife.onrender.com';
+  static const String fallbackNgrokUrl =
+      'https://clinking-slicing-visibly.ngrok-free.dev';
+
   /// Default API Origin (can be overridden with --dart-define=API_BASE_URL=...)
   static String get baseUrl {
     if (_customBaseUrl != null && _customBaseUrl!.isNotEmpty) {
@@ -61,8 +66,8 @@ class AppConfig {
       return _cleanUrl(definedUrl);
     }
 
-    // Default to active Ngrok tunnel for remote & mobile testing
-    return 'https://clinking-slicing-visibly.ngrok-free.dev';
+    // Default to deployed Render backend
+    return defaultProductionUrl;
   }
 
   static const Duration connectTimeout = Duration(seconds: 30);

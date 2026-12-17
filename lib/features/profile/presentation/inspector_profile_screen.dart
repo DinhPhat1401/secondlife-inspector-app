@@ -427,7 +427,7 @@ class InspectorProfileScreen extends ConsumerWidget {
               '• Đơn tại nhà: Cửa sổ check-in mở trong vòng ±30 phút quanh giờ hẹn; bắt buộc nhập mã check-in từ Người bán. Hỗ trợ sinh/quét mã tem niêm phong QR (SHA-256) và đính kèm video.\n'
               '• Đơn tại Trung tâm: Chỉ bắt đầu kiểm định sau khi Trung tâm kiểm định tiếp nhận kiện hàng; quản lý vận đơn và niêm phong giao khách do Trung tâm điều phối.\n'
               '• Ảnh bằng chứng: Tối thiểu 1 ảnh và tối đa 10 ảnh (JPG/PNG/WebP, < 5MB/ảnh).\n'
-              '• Bắt buộc xác nhận chữ ký số trước khi nộp. Sau khi nộp, biên bản được khóa bất biến để phục vụ giải ngân.',
+              '• Bắt buộc xác nhận ký biên bản trước khi nộp. Sau khi nộp, biên bản được khóa bất biến để phục vụ giải ngân.',
               style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.slate700),
             ),
           ],

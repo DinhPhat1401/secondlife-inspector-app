@@ -150,13 +150,12 @@ class _MapRouteScreenState extends ConsumerState<MapRouteScreen> {
             children: [
               TileLayer(
                 urlTemplate:
-                    'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
-                subdomains: const ['a', 'b', 'c'],
-                userAgentPackageName: 'com.secondlife.secondlife_app_inspector',
+                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.secondlife.expert',
                 tileProvider: NetworkTileProvider(
                   headers: {
                     'User-Agent':
-                        'SecondLifeInspectorApp/1.0 (com.secondlife.secondlife_app_inspector)',
+                        'SecondLifeInspectorApp/1.0 (com.secondlife.expert)',
                   },
                 ),
               ),

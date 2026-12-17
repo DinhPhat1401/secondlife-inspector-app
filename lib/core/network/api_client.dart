@@ -55,6 +55,10 @@ class ApiClient {
     dio.interceptors.add(_createAuthInterceptor());
   }
 
+  void updateBaseUrl(String baseUrl) {
+    dio.options.baseUrl = baseUrl;
+  }
+
   Dio _createBareDio() {
     return Dio(
       BaseOptions(
